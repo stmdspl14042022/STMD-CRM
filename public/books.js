@@ -6,12 +6,12 @@ let A, rng = { from: "", to: "" }, rep = "pl", ledSel = { acct: "bank-main", par
 export function init(app) {
   A = app;
   const V = [
-    { k: "fin", t: "Finance overview", g: "Books", need: "receipts" },
+    { k: "fin", t: "Finance overview", g: "Books", need: "receipts", roles: ["admin", "accounts"] },
     { k: "bills", t: "Purchase bills", g: "Books", need: "bills" },
     { k: "money-in", t: "Money in", g: "Books", need: "receipts" },
     { k: "money-out", t: "Money out", g: "Books", need: "payments" },
     { k: "journals", t: "Journals", g: "Books", need: "journals" },
-    { k: "outstanding", t: "Receivables & payables", g: "Books", need: "bills" },
+    { k: "outstanding", t: "Receivables & payables", g: "Books", need: "bills", roles: ["admin", "accounts"] },
     { k: "reports", t: "Reports", g: "Books", need: "journals", roles: ["admin", "accounts"] },
     { k: "gstr", t: "GST returns", g: "Books", need: "bills", roles: ["admin", "accounts"] },
     { k: "coa", t: "Ledgers & opening", g: "Books", need: "accounts", roles: ["admin", "accounts"] }

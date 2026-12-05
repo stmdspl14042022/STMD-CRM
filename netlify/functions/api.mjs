@@ -4,16 +4,14 @@ import * as gsp from "./lib/gsp.mjs";
 import { einvPayload, ewbByIrnPayload, validate, calc, EWB_LIMIT } from "../../public/gst-core.js";
 
 export const config = { path: "/api/*" };
-const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns"];
+const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod"];
 const ALL = COLS;
 /* Who may read / write each collection. Everyone may file their own expense claims. */
 export const ROLES = {
-  admin:    { label: "Admin",      r: ALL, w: ALL, gst: true, approve: true },
-  accounts: { label: "Accounts",   r: ALL, w: ["parties", "so", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns"], gst: true, approve: true },
-  sales:    { label: "Sales",      r: ["parts", "parties", "so", "inv", "receipts", "accounts", "expenses"], w: ["parties", "so", "inv", "expenses"], gst: true },
-  store:    { label: "Store",      r: ["parts", "parties", "po", "grn", "so", "inv", "accounts", "expenses"], w: ["parts", "po", "grn", "expenses"] },
-  hr:       { label: "HR",         r: ["employees", "payruns", "expenses", "accounts"], w: ["employees", "payruns", "expenses"], approve: true },
-  staff:    { label: "Staff",      r: ["accounts", "expenses"], w: ["expenses"] }
+  admin:    { label: "Admin",    r: ALL, w: ALL, gst: true, approve: true },
+  accounts: { label: "Accounts", r: ALL, w: ["parties", "so", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns"], gst: true, approve: true },
+  sales:    { label: "Sales",    r: ["parts", "parties", "so", "inv", "receipts", "accounts", "expenses", "boms", "prod"], w: ["parties", "so", "inv", "expenses"], gst: true },
+  store:    { label: "Store",    r: ["parts", "parties", "po", "grn", "so", "inv", "bills", "accounts", "expenses", "boms", "prod"], w: ["parts", "po", "grn", "boms", "prod", "expenses"] }
 };
 
 /* ---------- storage: Netlify Blobs, or a folder when LOCAL_STORE is set (for testing) ---------- */
@@ -145,7 +143,7 @@ export default async (req) => {
           if (col === "expenses" && !old && !doc.by) { doc.by = me.username; doc.byName = me.name; }
           if (col === "inv" && old?.irn) { v[doc.id] = { ...old, notes: doc.notes, tr: doc.tr, upd: doc.upd }; return v[doc.id]; }
           if (col === "payruns" && old && old.status === "Paid" && me.role !== "admin") throw new Error("A paid pay run is locked");
-          if (["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "expenses"].includes(col) && doc.no && Object.values(v).some(x => x.no === doc.no && x.id !== doc.id)) throw new Error("Number already used: " + doc.no);
+          if (["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "expenses", "prod"].includes(col) && doc.no && Object.values(v).some(x => x.no === doc.no && x.id !== doc.id)) throw new Error("Number already used: " + doc.no);
           v[doc.id] = doc; return doc;
         });
         return json({ doc: saved });

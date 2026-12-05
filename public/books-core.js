@@ -122,6 +122,7 @@ export function stockQtyAt(S, pid, date) {
   const p = (S.parts || []).find(x => x.id === pid) || {}; let q = +p.opening || 0;
   for (const g of S.grn || []) if (!date || g.date <= date) for (const l of g.lines || []) if (l.p === pid) q += +l.q;
   for (const v of S.inv || []) if (live(v) && (!date || v.date <= date)) for (const l of v.lines || []) if (l.p === pid) q -= +l.q;
+  for (const m of S.prod || []) if (m.status === "Completed" && (!date || (m.doneDate || m.date) <= date)) { if (m.fg === pid) q += +m.made || 0; for (const l of m.used || []) if (l.p === pid) q -= +l.q; }
   return q;
 }
 export const openingStockValue = S => n2((S.parts || []).reduce((a, p) => a + Math.max(0, +p.opening || 0) * (+p.buy || 0), 0));

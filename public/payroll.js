@@ -86,7 +86,7 @@ function runForm(r) {
     if (status === "Approved") { doc.postDate = r.month + "-" + daysIn(r.month); doc.apprBy = A.me().username; }
     const s = await A.put("payruns", doc); return s; };
   const sv = A.$("#sv"); if (sv) sv.onclick = async () => { await save("Draft"); A.close(); A.toast("Draft saved"); };
-  const apr = A.$("#apr"); if (apr) apr.onclick = () => A.ask(`Approve ${monthName(r.month)} salaries? This posts them to the books and locks the figures.`, async () => { await save("Approved"); A.close(); A.toast("Approved and posted to books"); });
+  const apr = A.$("#apr"); if (apr) apr.onclick = () => A.ask(`Approve ${monthName(r.month)} salaries? This posts them to the books and locks the figures.`, async () => { await save("Approved"); A.close(); A.toast("Approved and posted to books"); }, "Approve");
   const re = A.$("#reopen"); if (re) re.onclick = async () => { await A.put("payruns", { ...r, status: "Draft" }); A.close(); A.toast("Reopened as draft"); };
   const pay = A.$("#pay"); if (pay) pay.onclick = () => { const t = r.totals; paymentForm(null, { kind: "account", to: "salary-payable", payee: "Salaries " + monthName(r.month), taxable: t.net, gst: 0, notes: "Net salaries for " + monthName(r.month), after: async () => { await A.put("payruns", { ...A.S.payruns.find(x => x.id === r.id), status: "Paid" }); A.toast("Pay run marked paid"); } }); };
   const rm = A.$("#rm"); if (rm) rm.onclick = () => A.ask("Delete this draft pay run?", async () => { await A.del("payruns", r.id); A.close(); });

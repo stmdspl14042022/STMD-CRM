@@ -25,12 +25,12 @@ Stock, orders, GST invoices with automatic e-invoice / e-way bill, plus **Books*
 
 | Role | Sees and changes |
 |---|---|
-| Admin | Everything, users, backups |
-| Accounts | Books, invoices, GST, expense approval, payroll; reads stock |
-| Sales | Customers, orders, invoices, e-invoices |
-| Store | Parts, purchase orders, incoming goods |
-| HR | Employees, pay runs, expense approval |
-| Staff | Only their own expense claims |
+| Admin | Everything, including users, backups and settings |
+| Accounts | Books, invoices, e-invoices, payroll, expense approval; reads stock and production |
+| Sales | Customers, customer orders, invoices, e-invoices; reads stock and production |
+| Store | Parts, purchase orders, incoming goods, BOMs and production; reads orders, invoices and purchase bills |
+
+Everyone can file their own expense claims; Admin and Accounts approve them.
 
 The app starts in **test mode**. IRNs are simulated and marked "Test", and invoices print "TEST, NOT VALID". Use this to try the full flow.
 
@@ -61,6 +61,17 @@ Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, chan
 - If the portal refuses an invoice, the reason shows on the invoice row (e.g. an invalid HSN). Fix the customer or part details, then press **Generate IRN** again.
 - **Offline fallback:** the GST register can still download the bulk-upload JSON if the portal or GSP is down.
 - **Backups:** Settings → Download backup (JSON of everything).
+
+## Production (decoders, drivers, modules, chargers)
+
+1. **Parts Master:** add each product with Type = *Finished good* and its category (Decoder, Driver, Module or Charger), HSN and selling rate.
+2. **Bills of materials:** list the components for ONE unit, plus labour and overhead per unit. You see the cost per unit and how many you can make from stock.
+3. **Production orders:** plan a quantity, then **Complete production**. Components come out of stock, finished goods go in, and the product's cost rate updates to the batch cost (optional).
+4. Invoice finished goods like any other part.
+
+## Dashboard
+
+Click any tile or tab: **Month sales** (12-month chart, click a month for its invoices, top customers and items), **Stock** (search, filters, click a part for every movement), **Purchase orders** (pending items, late orders), **Purchase bills** (unpaid by age), **Ledger** (any ledger, by month) and **Statement** (any customer or vendor, printable). Each person sees only the tabs their role allows.
 
 ## Running alongside Tally (first 3 months)
 

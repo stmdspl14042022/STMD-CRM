@@ -2,11 +2,9 @@
 let A;
 const HELP = {
   admin: "Everything, including users, backups and settings",
-  accounts: "Books, invoices, GST, expense approval and payroll; reads stock",
-  sales: "Customers, customer orders, invoices and e-invoices; reads stock",
-  store: "Parts, purchase orders and incoming goods; reads orders and invoices",
-  hr: "Employees, pay runs and expense approval",
-  staff: "Only their own expense claims"
+  accounts: "Books, invoices, e-invoices, payroll and expense approval; reads stock and production",
+  sales: "Customers, customer orders, invoices and e-invoices; reads stock and production",
+  store: "Parts, purchase orders, incoming goods, BOMs and production; reads orders, invoices and purchase bills"
 };
 export function init(app) {
   A = app;
@@ -22,7 +20,7 @@ function viewUsers() {
     <p class="note">Disable a user who leaves — their records and claims stay. Passwords are stored hashed; nobody can see them, so use Edit to set a new one if someone forgets.</p>`;
 }
 function userForm(u) {
-  const isNew = !u; u = u || { role: "staff", active: true };
+  const isNew = !u; u = u || { role: "sales", active: true };
   A.open(isNew ? "Add user" : "Edit " + u.username, `<form id="f" class="form">${A.F("username", "Username *", u.username, "text", `required pattern="[a-z0-9._-]{3,30}" ${isNew ? "" : "readonly"} autocapitalize="none"`)}${A.F("name", "Full name *", u.name, "text", "required")}
     ${A.SEL("role", "Role *", u.role, Object.entries(A.S.roles).map(([k, v]) => [k, v]))}${A.SEL("active", "Access", u.active === false ? "no" : "yes", [["yes", "Active"], ["no", "Disabled"]])}
     ${A.SEL("emp", "Linked employee (optional)", u.emp || "", [["", "— none —"], ...(A.S.employees || []).map(e => [e.id, e.code + " · " + e.name])])}
