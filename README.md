@@ -1,0 +1,90 @@
+# STMD Stock, Billing & Finance (Netlify)
+
+Stock, orders, GST invoices with automatic e-invoice / e-way bill, plus **Books** (double-entry accounting), **Expense** (claims with receipts) and **Payroll** (PF, ESI, payslips) for STMD Semiconductor Pvt Ltd. Each person signs in with their own username; their role decides what they see.
+
+## What's inside
+
+| Path | What it does |
+|---|---|
+| `public/index.html` | The app (all screens) |
+| `public/gst-core.js` | GST maths and the NIC e-invoice JSON, shared by the browser and the server |
+| `public/books-core.js` | Accounting engine: postings, trial balance, P&L, balance sheet, ledgers, outstanding, GST returns |
+| `public/payroll-core.js` | Salary computation: LOP, PF (₹25,000 ceiling), EPS, EDLI, ESI, 50% wage rule |
+| `public/books.js`, `expense.js`, `payroll.js`, `admin.js` | Screens for each module |
+| `netlify/functions/api.mjs` | Server: sign-in, data storage (Netlify Blobs), e-invoice and e-way bill calls |
+| `netlify/functions/lib/gsp.mjs` | GSP connection: **test** mode (simulated) or **nic** mode (live) |
+
+## 1. Deploy (same way as TaskDesk)
+
+1. Create a new **private** GitHub repo, e.g. `stmd-crm`, and upload all these files (keep the folders).
+2. In Netlify: **Add new project → Import from GitHub →** pick the repo. Build settings are read from `netlify.toml`, so leave them as they are.
+3. In **Project configuration → Environment variables**, add `APP_PASSWORD` (the first admin password) and `SESSION_SECRET` (any long random text).
+4. Deploy. Open the site and sign in as **admin** with the `APP_PASSWORD`. Change it at once (Password, bottom left).
+5. **E-Invoice & E-Way Bill → Settings → Load backup**: choose `STMD_CRM_starting_data.json` to load the 164 parts.
+6. **Users & roles**: add a login for each person.
+
+| Role | Sees and changes |
+|---|---|
+| Admin | Everything, users, backups |
+| Accounts | Books, invoices, GST, expense approval, payroll; reads stock |
+| Sales | Customers, orders, invoices, e-invoices |
+| Store | Parts, purchase orders, incoming goods |
+| HR | Employees, pay runs, expense approval |
+| Staff | Only their own expense claims |
+
+The app starts in **test mode**. IRNs are simulated and marked "Test", and invoices print "TEST, NOT VALID". Use this to try the full flow.
+
+## 2. Go live with your GSP
+
+1. Sign an API plan with a GSP that offers **NIC-standard e-invoice APIs** (the same encrypted API as the government sandbox).
+2. On **einvoice1.gst.gov.in → API Registration → User Credentials → Create API User**, select that GSP and create an API username and password.
+3. From the GSP, get: the API base URL (sandbox first), client ID and secret, any extra headers they need, and the NIC public key.
+4. Add these Netlify environment variables, then **redeploy**:
+
+| Variable | Value |
+|---|---|
+| `GSP_MODE` | `nic` |
+| `GSP_BASE_URL` | GSP URL, e.g. their sandbox URL first |
+| `GSP_CLIENT_ID` / `GSP_CLIENT_SECRET` | from the GSP |
+| `GSP_EXTRA_HEADERS` | only if the GSP asks for more headers, as JSON, e.g. `{"gspappid":"…","gspappsecret":"…"}` |
+| `EINV_USERNAME` / `EINV_PASSWORD` | the API user created on the e-invoice portal |
+| `NIC_PUBLIC_KEY` | the public key text from the GSP / NIC (one line is fine) |
+| `GSTIN` | `09ABICS2808L1ZX` (default) |
+
+Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, change `GSP_BASE_URL` to production.
+
+## How it works day to day
+
+- **New invoice → Save & generate IRN.** The IRN, Ack number and QR code come back in a few seconds. If a vehicle number or transporter ID was entered, the e-way bill comes back too.
+- Invoices over ₹50,000 with no transport details get a prompt: **Add transport & generate**.
+- **Cancel IRN** works within 24 hours of generation (an IRP rule). After that, issue a credit note. Cancel the e-way bill on the e-way bill portal.
+- If the portal refuses an invoice, the reason shows on the invoice row (e.g. an invalid HSN). Fix the customer or part details, then press **Generate IRN** again.
+- **Offline fallback:** the GST register can still download the bulk-upload JSON if the portal or GSP is down.
+- **Backups:** Settings → Download backup (JSON of everything).
+
+## Running alongside Tally (first 3 months)
+
+1. Pick a start date, e.g. **1 January 2027**. In **Books → Ledgers & opening → Opening balances**, set it as the books start date.
+2. From Tally's closing balances on the day before, enter: each customer's and vendor's balance, bank and cash, capital, loans, duties & taxes, and other ledgers (Edit on each ledger). Stock comes from the opening quantities in the Parts Master.
+3. The header shows **Opening balances tally** when Dr = Cr. Until then the balance sheet shows the difference.
+4. Each month, compare the trial balance, GST figures and party balances with Tally. When they match for three months, Tally can stop.
+
+Books details:
+- Sales, purchase bills, receipts, payments, journals, approved expense claims and approved pay runs post automatically.
+- Stock is valued at the purchase rate in the Parts Master. Stock moves only through Incoming (GRN) and invoices, so link each purchase bill to its goods receipt.
+- Import bills record the assessable value in ₹ at your exchange rate. Customs duty goes to a direct-expense ledger, and customs IGST goes to input credit.
+- Not built yet: credit and debit notes (sales returns), bank reconciliation, fixed-asset depreciation (use a journal for now), and TDS returns.
+
+## Payroll notes
+
+- Defaults: PF 12% on wages up to ₹25,000 (from 17 Sep 2026), EPS 8.33%, EDLI 0.5%, admin 0.5%, ESI 0.75% / 3.25% up to ₹21,000 gross. Change them under **Employees → PF / ESI rates**.
+- The Labour Codes 50% rule is applied: if allowances are more than half of pay, the excess counts as wages for PF and ESI. Confirm how PF should treat this with your CA.
+- Uttar Pradesh has no professional tax. Monthly TDS is entered per employee.
+- Approving a pay run posts salary, PF, ESI and TDS liabilities to the books. **Pay salaries** records the bank payment. A bank-transfer CSV and a PF / ESI summary CSV are available on each approved run.
+
+## Security notes
+
+- GSP and portal passwords live only in Netlify environment variables, never in the browser.
+- Each user has their own password (stored hashed). The server enforces roles, not just the screens.
+- Salary and books data are never sent to Store, Sales or Staff logins.
+- Receipts (photos and PDFs) are stored privately in Netlify Blobs.

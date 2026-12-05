@@ -1,0 +1,10 @@
+{
+  "name": "stmd-crm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "STMD Semiconductor stock, orders, GST e-invoice and e-way bill",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
