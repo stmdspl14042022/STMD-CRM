@@ -4,12 +4,12 @@ import * as gsp from "./lib/gsp.mjs";
 import { einvPayload, ewbByIrnPayload, validate, calc, EWB_LIMIT } from "../../public/gst-core.js";
 
 export const config = { path: "/api/*" };
-const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod", "xfer", "smt", "plans"];
+const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod", "xfer", "smt", "plans", "bankst"];
 const ALL = COLS;
 /* Who may read / write each collection. Everyone may file their own expense claims. */
 export const ROLES = {
   admin:    { label: "Admin",    r: ALL, w: ALL, gst: true, approve: true },
-  accounts: { label: "Accounts", r: ALL, w: ["parties", "so", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns"], gst: true, approve: true },
+  accounts: { label: "Accounts", r: ALL, w: ["parties", "so", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "bankst"], gst: true, approve: true },
   // every role that sees stock also reads every stock-moving record (grn, inv, xfer, smt, prod) so its figures are right
   sales:    { label: "Sales",    r: ["parts", "parties", "so", "inv", "receipts", "accounts", "expenses", "boms", "prod", "grn", "xfer", "smt", "plans"], w: ["parties", "so", "inv", "expenses"], gst: true },
   store:    { label: "Store",    r: ["parts", "parties", "po", "grn", "so", "inv", "bills", "accounts", "expenses", "boms", "prod", "xfer", "smt", "plans"], w: ["parts", "po", "grn", "boms", "prod", "xfer", "smt", "plans", "expenses"] }
@@ -148,6 +148,12 @@ export default async (req) => {
           v[doc.id] = doc; return doc;
         });
         return json({ doc: saved });
+      }
+      case "bulk": { // many documents in one write, e.g. bank statement lines
+        const { col, docs } = body; if (!COLS.includes(col) || !Array.isArray(docs) || docs.length > 5000) return json({ error: "Bad request" }, 400);
+        if (!can(col, "w") || col === "inv" || col === "expenses") return json({ error: "Not allowed" }, 403);
+        const saved = await mutate(col, v => docs.filter(d => d && typeof d === "object").map(d => { if (!d.id) d.id = crypto.randomUUID(); d.upd = now(); d.updBy = me.username; v[d.id] = d; return d; }));
+        return json({ docs: saved });
       }
       case "delete": {
         const { col, id } = body; if (!COLS.includes(col) || !can(col, "w")) return json({ error: "Not allowed" }, 403);

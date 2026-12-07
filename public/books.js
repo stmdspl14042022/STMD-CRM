@@ -125,8 +125,8 @@ function allocUI(kind, party, cur) {
 }
 const readAlloc = () => [...document.querySelectorAll(".al")].map(i => ({ id: i.dataset.id, amt: +i.value || 0 })).filter(a => a.amt > 0);
 function wireAlloc(total) { const b = A.$("#auto"); if (b) b.onclick = () => { let left = total(); document.querySelectorAll(".al").forEach(i => { const v = Math.min(left, +i.dataset.due); i.value = v > 0 ? A.n2(v) : ""; left = A.n2(left - Math.max(0, v)); }); }; }
-function receiptForm(r) {
-  const isNew = !r; r = r ? { ...r } : { date: A.today(), acct: "bank-main", mode: "NEFT" }; if (isNew) r.no = A.nextNo("receipts", r.date);
+export function receiptForm(r, preset) {
+  const isNew = !r; r = r ? { ...r } : { date: A.today(), acct: "bank-main", mode: "NEFT", ...(preset || {}) }; if (isNew) r.no = A.nextNo("receipts", r.date);
   A.open(isNew ? "Record money in" : "Receipt " + r.no, `<form id="f" class="form">${A.F("no", "Receipt no. *", r.no, "text", "required")}${A.F("date", "Date *", r.date, "date", "required")}
     ${A.SEL("party", "Customer *", r.party || "", [["", "Choose customer…"], ...customers().map(c => [c.id, c.name])])}${A.SEL("acct", "Received into", r.acct, banks().map(b => [b.id, b.name]))}
     ${A.F("amount", "Amount received ₹ *", r.amount, "number", 'step="0.01" min="0.01" required')}${A.F("tds", "TDS deducted by customer ₹", r.tds, "number", 'step="0.01" min="0"')}
@@ -140,7 +140,7 @@ function receiptForm(r) {
   A.$("#sv").onclick = async () => { if (!f.reportValidity()) return; const v = { ...r, ...Object.fromEntries(new FormData(f)) }; v.amount = +v.amount; v.tds = +v.tds || 0; v.alloc = readAlloc();
     const s = v.alloc.reduce((a, x) => a + x.amt, 0); if (s > v.amount + v.tds + 0.01) { A.$("#er").textContent = `Matched ₹${A.inr(s)} is more than received ₹${A.inr(v.amount + v.tds)}.`; return; }
     if ([...document.querySelectorAll(".al")].some(i => +i.value > +i.dataset.due + 0.01)) { A.$("#er").textContent = "An amount is more than that invoice's due."; return; }
-    if (!v.status) v.status = "Active"; await A.put("receipts", v); A.close(); A.toast("Receipt saved"); };
+    if (!v.status) v.status = "Active"; delete v.after; const saved = await A.put("receipts", v); A.close(); A.toast("Receipt saved"); if (preset?.after) preset.after(saved); };
   const rm = A.$("#rm"); if (rm) rm.onclick = () => A.ask("Delete receipt " + r.no + "?", async () => { await A.del("receipts", r.id); A.close(); });
 }
 
@@ -171,7 +171,7 @@ export function paymentForm(p, preset) {
   A.$("#sv").onclick = async () => { if (!f.reportValidity()) return; const v = { ...p, ...Object.fromEntries(new FormData(f)) }; v.tds = +v.tds || 0;
     if (v.kind === "vendor") { v.amount = +v.amount; v.alloc = readAlloc(); const s = v.alloc.reduce((a, x) => a + x.amt, 0); if (s > v.amount + v.tds + 0.01) { A.$("#er").textContent = "Matched amount is more than paid."; return; } delete v.to; }
     else { v.taxable = +v.taxable; v.gst = +v.gst || 0; v.amount = A.n2(payCalc(v).gross - v.tds); if (!v.to) { A.$("#er").textContent = "Choose a ledger."; return; } delete v.alloc; }
-    if (!v.status) v.status = "Active"; const saved = await A.put("payments", v); A.close(); A.toast("Payment saved"); if (preset?.after) preset.after(saved); };
+    if (!v.status) v.status = "Active"; delete v.after; const saved = await A.put("payments", v); A.close(); A.toast("Payment saved"); if (preset?.after) preset.after(saved); };
   const rm = A.$("#rm"); if (rm) rm.onclick = () => A.ask("Delete payment " + p.no + "?", async () => { await A.del("payments", p.id); A.close(); });
 }
 

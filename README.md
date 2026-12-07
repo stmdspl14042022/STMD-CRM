@@ -90,6 +90,15 @@ Books details:
 - Import bills record the assessable value in ₹ at your exchange rate. Customs duty goes to a direct-expense ledger, and customs IGST goes to input credit.
 - Not built yet: credit and debit notes (sales returns), bank reconciliation, fixed-asset depreciation (use a journal for now), and TDS returns.
 
+## Bank statements (weekly)
+
+**Books → Bank statements → Upload statement.** Upload the bank's own Excel (.xlsx/.xls) or CSV, or the `STMD_Bank_Statement_Template.xlsx` (also downloadable from the Template button). Columns are recognised by name (Date, Narration, Cheque/Ref, Withdrawal, Deposit, Balance), and lines already uploaded are skipped.
+
+- **To match:** lines equal to a receipt or payment in the books (same amount, within 10 days, UTR/party name as tie-breakers) are suggested. Click Accept or Accept all.
+- **Not in books:** click **Record receipt / Record payment**. The form is pre-filled, guessing the customer or vendor from the narration, and bank charges, PF, ESI, TDS, rent, electricity and telephone from keywords.
+- **In books, not in bank:** cheques not yet presented and deposits not yet credited.
+- **Reconciliation (BRS):** books balance ± those items = bank balance, with the difference shown.
+
 ## Payroll notes
 
 - Defaults: PF 12% on wages up to ₹25,000 (from 17 Sep 2026), EPS 8.33%, EDLI 0.5%, admin 0.5%, ESI 0.75% / 3.25% up to ₹21,000 gross. Change them under **Employees → PF / ESI rates**.
