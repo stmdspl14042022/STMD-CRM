@@ -1,6 +1,7 @@
 // Double-entry engine. Every voucher in the app is turned into balanced postings here;
 // all reports (ledgers, trial balance, P&L, balance sheet, outstanding, GST) are built from them.
 import { calc, n2 } from "./gst-core.js";
+import { balances, qtyAt } from "./stock-core.js";
 
 /* Tally-style groups: [name, nature A/L/I/E, side for P&L: direct/indirect] */
 export const GROUPS = [
@@ -16,7 +17,7 @@ export const SYSTEM = [
   ["cash", "Cash", "Cash-in-Hand"], ["bank-main", "Bank account", "Bank Accounts"],
   ["debtors", "Sundry debtors (customers)", "Sundry Debtors"], ["creditors", "Sundry creditors (vendors)", "Sundry Creditors"],
   ["sales", "Sales – electronic components", "Sales Accounts"], ["purchases", "Purchases – electronic components", "Purchase Accounts"],
-  ["customs", "Customs duty (BCD & SWS)", "Direct Expenses"], ["freight-in", "Freight & clearing inward", "Direct Expenses"],
+  ["customs", "Customs duty (BCD & SWS)", "Direct Expenses"], ["freight-in", "Freight & clearing inward", "Direct Expenses"], ["smt-charges", "SMT job work charges", "Direct Expenses"],
   ["out-cgst", "Output CGST", "Duties & Taxes"], ["out-sgst", "Output SGST", "Duties & Taxes"], ["out-igst", "Output IGST", "Duties & Taxes"],
   ["in-cgst", "Input CGST", "Duties & Taxes"], ["in-sgst", "Input SGST", "Duties & Taxes"], ["in-igst", "Input IGST", "Duties & Taxes"],
   ["tds-payable", "TDS payable", "Duties & Taxes"], ["tds-receivable", "TDS receivable", "Loans & Advances (Asset)"],
@@ -48,11 +49,12 @@ export function billCalc(b, ctx) {
     ass += tx; cg += t.c; sg += t.s; ig += t.i; return { ...l, part: p, g, tx, ...t };
   });
   const other = imp ? 0 : n2(+b.freight || 0), ot = imp ? { c: 0, s: 0, i: 0 } : gstSplit(other, +(b.freightGst ?? 18), intra);
-  cg += ot.c; sg += ot.s; ig += ot.i;
+  const svc = imp ? 0 : n2(+b.svc || 0), st = imp ? { c: 0, s: 0, i: 0 } : gstSplit(svc, +(b.svcGst ?? 18), intra);
+  cg += ot.c + st.c; sg += ot.s + st.s; ig += ot.i + st.i;
   ass = n2(ass); cg = n2(cg); sg = n2(sg); ig = n2(ig);
-  const raw = n2(ass + other + cg + sg + ig), total = imp ? ass : Math.round(raw);
+  const raw = n2(ass + other + svc + cg + sg + ig), total = imp ? ass : Math.round(raw);
   const duty = imp ? n2((+b.bcd || 0) + (+b.sws || 0)) : 0, cigst = imp ? n2(+b.cigst || 0) : 0;
-  return { lines, ass, other, cg, sg, ig, raw, total, round: imp ? 0 : n2(total - raw), intra, imp, duty, cigst, vendor: v };
+  return { lines, ass, other, svc, cg, sg, ig, raw, total, round: imp ? 0 : n2(total - raw), intra, imp, duty, cigst, vendor: v };
 }
 /** Direct expense / payment-to-ledger GST */
 export const payCalc = p => { const tx = n2(+p.taxable || 0), g = +p.gst || 0, t = g ? gstSplit(tx, g, p.intra !== "no") : { c: 0, s: 0, i: 0 }; return { tx, ...t, gross: n2(tx + t.c + t.s + t.i) }; };
@@ -76,7 +78,7 @@ export function postings(S, ctx) {
   }
   for (const b of S.bills || []) {
     if (!live(b) || b.date < from) continue; const c = billCalc(b, ctx);
-    const rows = [["purchases", null, c.ass], ["freight-in", null, c.other], ["in-cgst", null, c.cg], ["in-sgst", null, c.sg], ["in-igst", null, c.ig], ["round-off", null, c.round], ["creditors", b.party, -c.total]];
+    const rows = [["purchases", null, c.ass], ["freight-in", null, c.other], [b.svcAcct || "smt-charges", null, c.svc], ["in-cgst", null, c.cg], ["in-sgst", null, c.sg], ["in-igst", null, c.ig], ["round-off", null, c.round], ["creditors", b.party, -c.total]];
     if (c.imp) rows.push(["customs", null, c.duty], ["in-igst", null, c.cigst], [b.dutyFrom || "bank-main", null, -(c.duty + c.cigst)]);
     add(b, "Purchase", b.no, "bills", rows, "Purchase bill " + (b.billNo || b.no));
   }
@@ -118,15 +120,9 @@ export function openings(S, ctx) {
 export const partyOpening = (S, id) => n2(+((S.parties || []).find(p => p.id === id) || {}).opening || 0);
 
 /* Stock valuation (at purchase rate in Parts Master) */
-export function stockQtyAt(S, pid, date) {
-  const p = (S.parts || []).find(x => x.id === pid) || {}; let q = +p.opening || 0;
-  for (const g of S.grn || []) if (!date || g.date <= date) for (const l of g.lines || []) if (l.p === pid) q += +l.q;
-  for (const v of S.inv || []) if (live(v) && (!date || v.date <= date)) for (const l of v.lines || []) if (l.p === pid) q -= +l.q;
-  for (const m of S.prod || []) if (m.status === "Completed" && (!date || (m.doneDate || m.date) <= date)) { if (m.fg === pid) q += +m.made || 0; for (const l of m.used || []) if (l.p === pid) q -= +l.q; }
-  return q;
-}
-export const openingStockValue = S => n2((S.parts || []).reduce((a, p) => a + Math.max(0, +p.opening || 0) * (+p.buy || 0), 0));
-export const stockValueAt = (S, date) => n2((S.parts || []).reduce((a, p) => a + Math.max(0, stockQtyAt(S, p.id, date)) * (+p.buy || 0), 0));
+export const stockQtyAt = (S, pid, date) => qtyAt(S, pid, null, date);
+export const openingStockValue = S => n2((S.parts || []).reduce((a, p) => a + Math.max(0, (+p.opening || 0) + (+p.openProd || 0)) * (+p.buy || 0), 0));
+export function stockValueAt(S, date) { const b = balances(S, date); return n2((S.parts || []).reduce((a, p) => a + Math.max(0, (b[p.id] || {}).total || 0) * (+p.buy || 0), 0)); }
 const dayBefore = d => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
 
 /** Account balances over a range: opening (before from), dr, cr, closing */

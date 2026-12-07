@@ -64,10 +64,14 @@ Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, chan
 
 ## Production (decoders, drivers, modules, chargers)
 
-1. **Parts Master:** add each product with Type = *Finished good* and its category (Decoder, Driver, Module or Charger), HSN and selling rate.
-2. **Bills of materials:** list the components for ONE unit, plus labour and overhead per unit. You see the cost per unit and how many you can make from stock.
-3. **Production orders:** plan a quantity, then **Complete production**. Components come out of stock, finished goods go in, and the product's cost rate updates to the batch cost (optional).
-4. Invoice finished goods like any other part.
+Stores: **Main store** (what you bill from), **Production store** (material for production) and **At SMT vendor** (kits lying with the SMT job worker). Every stock screen shows them separately.
+
+1. **Parts Master:** add bare PCBs as Components, each SMT-assembled PCB as a **Patch board**, and each product as a **Finished good** (Decoder, Driver, Module or Charger).
+2. **Bills of materials:** a patch board's BOM lists what the SMT vendor places (bare PCB + SMT parts) and the SMT charge per board. A product's BOM lists the patch board plus the parts assembled in-house, and labour per unit.
+3. **Production planning:** demand = open customer orders + any extra target you type in. It shows how many to assemble, which patch boards to send for SMT, what to issue from the main store and what to buy. One click creates production orders, the issue transfer, or a purchase order.
+4. **Production store:** issue material from the main store (or receive PCBs directly into the production store on Incoming). Return leftovers the same way.
+5. **SMT job work:** send the kit to the SMT vendor and print the job-work delivery challan (rule 55). When boards come back, **Receive patch boards**; the kit used is worked out from the BOM. **Close order** to return or write off leftover kit. Enter the vendor's invoice under Purchase bills → "SMT / job work charges".
+6. **Production orders:** assemble from the production store; **Complete production** puts the finished goods in the main store for billing.
 
 ## Dashboard
 

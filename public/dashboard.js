@@ -32,7 +32,7 @@ const short = v => !v ? "" : v >= 1e7 ? (v / 1e7).toFixed(2) + "Cr" : v >= 1e5 ?
 function viewDash() {
   const S = A.S, t = A.today(), mon = t.slice(0, 7), tabs = TABS(); if (!tabs.some(x => x[0] === tab)) tab = tabs[0]?.[0] || "";
   const tiles = [];
-  if (A.canR("parts")) { const v = S.parts.reduce((a, p) => a + Math.max(0, A.stockOf(p.id)) * (+p.buy || 0), 0), low = S.parts.filter(p => +p.reorder && A.stockOf(p.id) <= +p.reorder).length;
+  if (A.canR("parts")) { const B = A.balances(S), v = S.parts.reduce((a, p) => a + Math.max(0, (B[p.id] || {}).total || 0) * (+p.buy || 0), 0), low = S.parts.filter(p => +p.reorder && A.stockOf(p.id) <= +p.reorder).length;
     tiles.push(["stock", "Stock value (at cost)", "₹" + A.inr(v), `${S.parts.length} parts · ${low} at reorder level`]); }
   if (A.canR("inv")) { const inv = S.inv.filter(v => live(v) && v.date.startsWith(mon)), tot = inv.reduce((a, v) => a + A.calc(v).ass, 0);
     tiles.push(["sales", "Sales this month (before GST)", "₹" + A.inr(tot), `${inv.length} invoices · ${S.inv.filter(v => live(v) && !v.irn).length} without IRN`]); }
@@ -66,25 +66,22 @@ function pSales() {
 
 /* ---- stock ---- */
 function pStock() {
-  const q = stockQ.toLowerCase(), rows = A.S.parts.map(p => ({ p, s: A.stockOf(p.id) })).filter(({ p, s }) =>
+  const q = stockQ.toLowerCase(), B = A.balances(A.S), rows = A.S.parts.map(p => ({ p, s: (B[p.id] || {}).MAIN || 0, pr: (B[p.id] || {}).PROD || 0 })).filter(({ p, s }) =>
     (!q || [p.code, p.desc, p.cat, p.pkg].join(" ").toLowerCase().includes(q)) &&
-    (stockF === "all" || (stockF === "fg" && p.kind === "Finished") || (stockF === "comp" && p.kind !== "Finished") || (stockF === "low" && s <= (+p.reorder || 0)) || (stockF === "zero" && s <= 0)))
+    (stockF === "all" || (stockF === "fg" && p.kind === "Finished") || (stockF === "comp" && !p.kind || stockF === "comp" && p.kind === "Component") || (stockF === "pb" && p.kind === "Patch board") || (stockF === "low" && s <= (+p.reorder || 0)) || (stockF === "zero" && s <= 0)))
     .sort((a, b) => b.s * (+b.p.buy || 0) - a.s * (+a.p.buy || 0));
   const f = (k, l) => `<button class="btn sm ${stockF === k ? "pri" : ""}" data-fn="dsf" data-arg="${k}">${l}</button>`;
-  return `<div class="tools" style="margin-bottom:10px"><input id="dq" type="search" placeholder="Search part, category…" value="${A.esc(stockQ)}" aria-label="Search stock">${f("all", "All")}${f("comp", "Components")}${f("fg", "Our products")}${f("low", "At reorder")}${f("zero", "Out of stock")}</div>
-    <div class="grid2"><div class="scroll" style="max-height:520px"><table class="stack"><thead><tr><th>Part</th><th class="num">On hand</th><th class="num">Free</th><th class="num">Value ₹</th></tr></thead><tbody>${rows.slice(0, 200).map(({ p, s }) => { const fr = s - A.reserved(p.id); return `<tr class="${p.id === selPart ? "sel" : ""}"><td><button class="lnk2" data-fn="dpart" data-arg="${A.esc(p.id)}">${A.esc(p.code)}</button><span class="sub">${A.esc(p.kind === "Finished" ? (p.cat || "Our product") : (p.desc || p.cat || ""))}</span></td><td class="num">${s <= 0 ? `<span class="chip bad">${A.qty(s)}</span>` : A.qty(s)}</td><td class="num">${A.qty(fr)}</td><td class="num">${A.inr(Math.max(0, s) * (+p.buy || 0))}</td></tr>`; }).join("") || A.emptyRow(4, "No parts match.")}</tbody></table></div>
+  return `<div class="tools" style="margin-bottom:10px"><input id="dq" type="search" placeholder="Search part, category…" value="${A.esc(stockQ)}" aria-label="Search stock">${f("all", "All")}${f("comp", "Components")}${f("fg", "Our products")}${f("pb", "Patch boards")}${f("low", "At reorder")}${f("zero", "Out of stock")}</div>
+    <div class="grid2"><div class="scroll" style="max-height:520px"><table class="stack"><thead><tr><th>Part</th><th class="num">Main store</th><th class="num">Free</th><th class="num">Prod. store</th></tr></thead><tbody>${rows.slice(0, 200).map(({ p, s, pr }) => { const fr = s - A.reserved(p.id); return `<tr class="${p.id === selPart ? "sel" : ""}"><td><button class="lnk2" data-fn="dpart" data-arg="${A.esc(p.id)}">${A.esc(p.code)}</button><span class="sub">${A.esc(p.kind === "Finished" ? (p.cat || "Our product") : (p.desc || p.cat || ""))}</span></td><td class="num">${s <= 0 ? `<span class="chip bad">${A.qty(s)}</span>` : A.qty(s)}</td><td class="num">${A.qty(fr)}</td><td class="num">${pr ? A.qty(pr) : "–"}</td></tr>`; }).join("") || A.emptyRow(4, "No parts match.")}</tbody></table></div>
     <div>${selPart ? partMoves(selPart) : '<p class="note">Click a part to see every movement — received, invoiced, made and used in production.</p>'}</div></div>`;
 }
 function partMoves(pid) {
-  const p = A.P(pid), mv = [];
-  A.S.grn.forEach(g => g.lines.forEach(l => { if (l.p === pid) mv.push([g.date, g.no, "Received · " + (A.PT(g.party).name || ""), +l.q]); }));
-  A.S.inv.filter(live).forEach(v => v.lines.forEach(l => { if (l.p === pid) mv.push([v.date, v.no, "Invoiced · " + (A.PT(v.party).name || ""), -l.q]); }));
-  A.S.prod.filter(m => m.status === "Completed").forEach(m => { if (m.fg === pid) mv.push([m.doneDate || m.date, m.no, "Produced", +m.made]); (m.used || []).forEach(l => { if (l.p === pid) mv.push([m.doneDate || m.date, m.no, "Used for " + A.P(m.fg).code, -l.q]); }); });
-  mv.sort((a, b) => a[0].localeCompare(b[0]) || b[3] - a[3]); /* same day: inward first */ let bal = +p.opening || 0;
-  const boms = A.S.boms.filter(b => (b.lines || []).some(l => l.p === pid)).map(b => A.P(b.fg).code);
+  const p = A.P(pid), mv = A.moves(A.S).filter(m => m.p === pid), bal = { MAIN: 0, PROD: 0, SMT: 0 }, B = A.balances(A.S)[pid] || { MAIN: 0, PROD: 0, SMT: 0 };
+  const boms = A.S.boms.filter(b => (b.lines || []).some(l => l.p === pid)).map(b => A.P(b.fg).code), short = { MAIN: "Main", PROD: "Prod.", SMT: "SMT" };
   return `<h3 style="margin-top:0">${A.esc(p.code)}</h3><p class="note">${[p.desc, p.pkg, "HSN " + (p.hsn || "—"), "rate ₹" + A.inr(p.buy), boms.length ? "used in " + boms.join(", ") : ""].filter(Boolean).map(A.esc).join(" · ")}</p>
-    <div class="scroll" style="max-height:440px"><table class="mv"><thead><tr><th>Date</th><th>Doc</th><th>Movement</th><th class="num">Qty</th><th class="num">Balance</th></tr></thead><tbody><tr><td></td><td></td><td>Opening</td><td></td><td class="num">${A.qty(bal)}</td></tr>${mv.map(([d, no, what, q]) => `<tr><td>${A.dmy(d)}</td><td>${A.esc(no)}</td><td>${A.esc(what)}</td><td class="num" style="color:${q < 0 ? "var(--bad)" : "var(--ok)"}">${q > 0 ? "+" : ""}${A.qty(q)}</td><td class="num">${A.qty(bal += q)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="tools" style="margin-top:8px">${A.canW("parts") ? `<button class="btn sm" data-edit="parts" data-id="${A.esc(pid)}">Edit part</button>` : ""}${A.canW("po") && p.kind !== "Finished" ? `<a class="btn sm" href="#po">Order more</a>` : ""}${A.canW("prod") && p.kind === "Finished" && A.S.boms.some(b => b.fg === pid) ? `<button class="btn sm pri" data-fn="makeFrom" data-arg="${A.esc(A.S.boms.find(b => b.fg === pid).id)}">Make more</button>` : ""}</div>`;
+    <div class="kpis"><div class="kpi"><span>Main store</span><b>${A.qty(B.MAIN)}</b></div><div class="kpi"><span>Production store</span><b>${A.qty(B.PROD)}</b></div><div class="kpi"><span>At SMT</span><b>${A.qty(B.SMT)}</b></div></div>
+    <div class="scroll" style="max-height:400px"><table class="mv"><thead><tr><th>Date</th><th>Doc</th><th>Movement</th><th>Store</th><th class="num">Qty</th></tr></thead><tbody>${mv.map(m => `<tr><td>${m.date ? A.dmy(m.date) : ""}</td><td>${A.esc(m.no)}</td><td>${A.esc(m.what)}</td><td>${short[m.loc]}</td><td class="num" style="color:${m.q < 0 ? "var(--bad)" : "var(--ok)"}">${m.q > 0 ? "+" : ""}${A.qty(m.q)}</td></tr>`).join("") || A.emptyRow(5, "No movements.")}</tbody></table></div>
+    <div class="tools" style="margin-top:8px">${A.canW("parts") ? `<button class="btn sm" data-edit="parts" data-id="${A.esc(pid)}">Edit part</button>` : ""}${A.canW("xfer") && p.kind !== "Finished" ? `<button class="btn sm" data-fn="issue" data-arg="${A.esc(pid)}">Issue to production</button>` : ""}${A.canW("prod") && p.kind === "Finished" && A.S.boms.some(b => b.fg === pid) ? `<button class="btn sm pri" data-fn="makeFrom" data-arg="${A.esc(A.S.boms.find(b => b.fg === pid).id)}">Make more</button>` : ""}</div>`;
 }
 
 /* ---- purchase orders ---- */
