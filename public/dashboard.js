@@ -27,19 +27,20 @@ const TABS = () => [
 const months12 = () => { const out = [], d = new Date(); d.setDate(1); for (let i = 11; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push(x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0")); } return out; };
 const mLabel = m => new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "2-digit" });
 const live = A_ => A_.status !== "Cancelled";
+const money = v => `<bdi title="₹${A.inr(v)}">₹${A.inrK(v)}</bdi>`;
 const short = v => !v ? "" : v >= 1e7 ? (v / 1e7).toFixed(2) + "Cr" : v >= 1e5 ? (v / 1e5).toFixed(1) + "L" : v >= 1e3 ? Math.round(v / 1e3) + "k" : String(Math.round(v));
 
 function viewDash() {
   const S = A.S, t = A.today(), mon = t.slice(0, 7), tabs = TABS(); if (!tabs.some(x => x[0] === tab)) tab = tabs[0]?.[0] || "";
   const tiles = [];
   if (A.canR("parts")) { const B = A.balances(S), v = S.parts.reduce((a, p) => a + Math.max(0, (B[p.id] || {}).total || 0) * (+p.buy || 0), 0), low = S.parts.filter(p => +p.reorder && A.stockOf(p.id) <= +p.reorder).length;
-    tiles.push(["stock", "Stock value (at cost)", "₹" + A.inr(v), `${S.parts.length} parts · ${low} at reorder level`]); }
+    tiles.push(["stock", "Stock value (at cost)", money(v), `${S.parts.length} parts · ${low} at reorder level`]); }
   if (A.canR("inv")) { const inv = S.inv.filter(v => live(v) && v.date.startsWith(mon)), tot = inv.reduce((a, v) => a + A.calc(v).ass, 0);
-    tiles.push(["sales", "Sales this month (before GST)", "₹" + A.inr(tot), `${inv.length} invoices · ${S.inv.filter(v => live(v) && !v.irn).length} without IRN`]); }
-  if (A.canR("po")) { const open = S.po.filter(p => ["Open", "Partial"].includes(A.poStatus(p))); tiles.push(["po", "Open purchase orders", "₹" + A.inr(open.reduce((a, p) => a + A.docVal(p), 0)), `${open.length} awaiting goods · ${open.filter(p => p.due && p.due < t).length} late`]); }
-  if (A.canR("bills")) { const os = outstanding(S, A.CTX).bills.filter(x => x.due > 0.5); tiles.push(["bills", "Purchase bills unpaid", "₹" + A.inr(os.reduce((a, x) => a + x.due, 0)), `${os.length} bills · ${os.filter(x => x.doc.due && x.doc.due < t).length} overdue`]); }
-  if (A.canR("receipts")) { const pb = partyBalances(S, A.CTX); tiles.push(["stmt", "To receive from customers", "₹" + A.inr(Object.values(pb.debtors).reduce((a, v) => a + Math.max(0, v), 0)), "Open a customer statement"]); }
-  if (books()) { const b = allAccounts(S).filter(a => ["Bank Accounts", "Cash-in-Hand"].includes(a.group)).reduce((s, a) => s + ledger(S, A.CTX, a.id, "", null, null).close, 0); tiles.push(["ledger", "Cash & bank", "₹" + A.inr(b), "Open any ledger"]); }
+    tiles.push(["sales", "Sales this month (before GST)", money(tot), `${inv.length} invoices · ${S.inv.filter(v => live(v) && !v.irn).length} without IRN`]); }
+  if (A.canR("po")) { const open = S.po.filter(p => ["Open", "Partial"].includes(A.poStatus(p))); tiles.push(["po", "Open purchase orders", money(open.reduce((a, p) => a + A.docVal(p), 0)), `${open.length} awaiting goods · ${open.filter(p => p.due && p.due < t).length} late`]); }
+  if (A.canR("bills")) { const os = outstanding(S, A.CTX).bills.filter(x => x.due > 0.5); tiles.push(["bills", "Purchase bills unpaid", money(os.reduce((a, x) => a + x.due, 0)), `${os.length} bills · ${os.filter(x => x.doc.due && x.doc.due < t).length} overdue`]); }
+  if (A.canR("receipts")) { const pb = partyBalances(S, A.CTX); tiles.push(["stmt", "To receive from customers", money(Object.values(pb.debtors).reduce((a, v) => a + Math.max(0, v), 0)), "Open a customer statement"]); }
+  if (books()) { const b = allAccounts(S).filter(a => ["Bank Accounts", "Cash-in-Hand"].includes(a.group)).reduce((s, a) => s + ledger(S, A.CTX, a.id, "", null, null).close, 0); tiles.push(["ledger", "Cash & bank", money(b), "Open any ledger"]); }
   if (A.canR("prod")) { const pl = S.prod.filter(m => m.status === "Planned"); tiles.push([null, "Production planned", A.qty(pl.reduce((a, m) => a + (+m.qty || 0), 0)) + " units", `${pl.length} orders · <a href="#prod">open</a>`]); }
   const quick = [A.canW("grn") && `<a class="btn" href="#grn">Receive goods</a>`, A.canW("prod") && `<a class="btn" href="#prod">Production</a>`, A.canW("inv") && `<a class="btn pri" href="#inv">New invoice</a>`].filter(Boolean).join("");
   const body = { sales: pSales, stock: pStock, po: pPO, bills: pBills, ledger: pLedger, stmt: pStmt }[tab];

@@ -56,7 +56,7 @@ td .sub{display:block;color:var(--mute);font-size:12.5px}
 .note{font-size:13px;color:var(--mute);margin:10px 2px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:18px}
 .kpi{background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:16px}
-.kpi span{font-size:13px;color:var(--mute)}.kpi b{display:block;font:700 clamp(22px,2.4vw,28px) "Inter Tight";margin-top:4px;white-space:nowrap}.kpi small{color:var(--mute);font-size:12.5px}
+.kpi{overflow:hidden}.kpi span{font-size:13px;color:var(--mute)}.kpi b{display:block;font:700 clamp(20px,2.2vw,28px) "Inter Tight";margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi small{color:var(--mute);font-size:12.5px}
 .grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}
 .sheet h2{font-size:18px;padding:14px 14px 4px}
 .bar{height:8px;border-radius:4px;background:var(--chip);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--blue)}
@@ -130,6 +130,9 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const inr=v=>(+v||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const qty=v=>(+v||0).toLocaleString("en-IN");
+const inrK=v=>{v=+v||0;const a=Math.abs(v);return a>=1e7?(v/1e7).toFixed(2)+" Cr":a>=1e5?(v/1e5).toFixed(2)+" L":inr(v)};
+function fitKpis(){for(const b of document.querySelectorAll(".kpi b")){b.style.fontSize="";let f=parseFloat(getComputedStyle(b).fontSize),n=0;while(b.scrollWidth>b.clientWidth+1&&f>14&&n++<20){f-=1;b.style.fontSize=f+"px"}if(b.scrollWidth>b.clientWidth+1&&!b.title)b.title=b.textContent}}
+addEventListener("resize",()=>{clearTimeout(fitKpis.t);fitKpis.t=setTimeout(fitKpis,120)});
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const fy=s=>fyc(s||today());
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -173,7 +176,7 @@ const match=(...f)=>!q||f.join(" ").toLowerCase().includes(q.toLowerCase());
 const chip=s=>`<span class="chip ${{Open:"v",Pending:"v",Partial:"warn",Received:"ok",Dispatched:"ok",Cancelled:"bad",Generated:"ok",Due:"warn","Not needed":"",Finished:"v",Planned:"v",Completed:"ok","Patch board":"warn",Sent:"v","Partly received":"warn",Received:"ok",Closed:"",Late:"bad"}[s]??""}">${esc(s)}</span>`;
 function render(){view=(location.hash.slice(1)||"dash");const ok=VIEWS.filter(allowed);if(!ok.some(v=>v.k===view))view=(ok[0]||{}).k;nav();
   const m=$("#main");if(!view||!R[view]){m.innerHTML='<div class="empty">Loading…</div>';return}m.innerHTML=R[view]();
-  m.querySelectorAll("[data-new]").forEach(b=>{if(!canW(b.dataset.new))b.remove()});if(!["admin","accounts"].includes(ME.role))m.querySelectorAll("[data-act=co]").forEach(b=>b.remove());
+  requestAnimationFrame(fitKpis);m.querySelectorAll("[data-new]").forEach(b=>{if(!canW(b.dataset.new))b.remove()});if(!["admin","accounts"].includes(ME.role))m.querySelectorAll("[data-act=co]").forEach(b=>b.remove());
   const qi=$("#q");if(qi){qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}}}
 const emptyRow=(cols,msg)=>`<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
 
@@ -234,7 +237,7 @@ R.parts=()=>{const rows=S.parts.filter(p=>match(p.code,p.desc,p.pkg,p.hsn,p.make
 
 /* ---------- dialogs ---------- */
 const dlg=$("#dlg");
-function open(t,body,foot){$("#dT").textContent=t;$("#dB").innerHTML=body;$("#dF").innerHTML=foot;if(!dlg.open)dlg.showModal()}
+function open(t,body,foot){$("#dT").textContent=t;$("#dB").innerHTML=body;$("#dF").innerHTML=foot;if(!dlg.open)dlg.showModal();requestAnimationFrame(fitKpis)}
 function close(){dlg.close()}
 const F=(k,l,v,t="text",x="")=>`<label${t==="textarea"?' class="wide"':""}>${l}${t==="textarea"?`<textarea name="${k}">${esc(v)}</textarea>`:`<input name="${k}" type="${t}" value="${esc(v)}" ${x}>`}</label>`;
 const SEL=(k,l,v,opts)=>`<label>${l}<select name="${k}">${opts.map(([a,b])=>`<option value="${esc(a)}" ${a===v?"selected":""}>${esc(b)}</option>`).join("")}</select></label>`;
@@ -382,7 +385,7 @@ $("#restoreFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{
 function showLogin(){$("#login").hidden=false;$("#un").focus()}
 $("#loginF").onsubmit=async e=>{e.preventDefault();$("#lerr").textContent="";try{const r=await api("login",{username:$("#un").value,password:$("#pw").value});TOKEN=r.token;try{localStorage.setItem("stmd-token",TOKEN)}catch(x){}$("#login").hidden=true;await load()}catch(err){$("#lerr").textContent=err.message}};
 try{TOKEN=localStorage.getItem("stmd-token")||""}catch(e){}
-Object.assign(APP,{qtyAt,balances,LOCS,moves,smtStatus,stockOf,poStatus,soStatus,recvd,shipped,reserved,onOrder,docVal,partForm,docForm,S,R,VIEWS,api,put,del,upsert,open,close,F,SEL,form,ask,esc,inr,qty,today,dmy,fy,nextNo,toast,head,search,match,chip,emptyRow,render,P,PT,CTX,calc,save,canR,canW,me:()=>ME,live,words,CO,STATES,n2,load,$,printHTML:h=>{const w=window.open("","_blank");if(!w){toast("Allow pop-ups to print");return}w.document.write(h+'<script>setTimeout(()=>print(),400)<\/script>');w.document.close()},logo:LOGO});
+Object.assign(APP,{inrK,fitKpis,qtyAt,balances,LOCS,moves,smtStatus,stockOf,poStatus,soStatus,recvd,shipped,reserved,onOrder,docVal,partForm,docForm,S,R,VIEWS,api,put,del,upsert,open,close,F,SEL,form,ask,esc,inr,qty,today,dmy,fy,nextNo,toast,head,search,match,chip,emptyRow,render,P,PT,CTX,calc,save,canR,canW,me:()=>ME,live,words,CO,STATES,n2,load,$,printHTML:h=>{const w=window.open("","_blank");if(!w){toast("Allow pop-ups to print");return}w.document.write(h+'<script>setTimeout(()=>print(),400)<\/script>');w.document.close()},logo:LOGO});
 APP.fns.pw=()=>{open("Change password",`<form id="f" class="form">${F("old","Current password","","password",'required autocomplete="current-password"')}${F("new","New password (8+ characters)","","password",'required minlength="8" autocomplete="new-password"')}</form><div class="err" id="er"></div>`,`<button class="btn" data-x>Cancel</button><button class="btn pri" id="sv">Change</button>`);
   $("#sv").onclick=async()=>{if(!$("#f").reportValidity())return;try{await api("password",form());close();toast("Password changed")}catch(e){$("#er").textContent=e.message}}};
 render();
