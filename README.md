@@ -68,8 +68,8 @@ Stores: **Main store** (what you bill from), **Production store** (material for 
 
 1. **Parts Master:** add bare PCBs as Components, each SMT-assembled PCB as a **Patch board**, and each product as a **Finished good** (Decoder, Driver, Module or Charger).
 2. **Bills of materials:** a patch board's BOM lists what the SMT vendor places (bare PCB + SMT parts) and the SMT charge per board. A product's BOM lists the patch board plus the parts assembled in-house, and labour per unit.
-3. **Production planning:** demand = open customer orders + any extra target you type in. It shows how many to assemble, which patch boards to send for SMT, what to issue from the main store and what to buy. One click creates production orders, the issue transfer, or a purchase order.
-4. **Production store:** issue material from the main store (or receive PCBs directly into the production store on Incoming). Return leftovers the same way.
+3. **Production planning:** demand = open customer orders + any extra target you type in. It shows how many to assemble, which patch boards to send for SMT, what to issue from the main store and what to buy. One click creates production orders, or a purchase order delivered to the production store. Main-store (trading) stock is not counted for production.
+4. **Production store:** production components and PCBs are bought and received **straight into the production store**. Purchase orders have "Deliver to: Production store", and goods received against them land there automatically. Parts marked "Receive into: Production store" in Parts Master default there too. Issuing from or returning to the main store is still possible but optional.
 5. **SMT job work:** send the kit to the SMT vendor and print the job-work delivery challan (rule 55). When boards come back, **Receive patch boards**; the kit used is worked out from the BOM. **Close order** to return or write off leftover kit. Enter the vendor's invoice under Purchase bills → "SMT / job work charges".
 6. **Production orders:** assemble from the production store; **Complete production** puts the finished goods in the main store for billing.
 
