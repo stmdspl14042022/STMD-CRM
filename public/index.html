@@ -389,7 +389,7 @@ Object.assign(APP,{inrK,fitKpis,qtyAt,balances,LOCS,moves,smtStatus,stockOf,poSt
 APP.fns.pw=()=>{open("Change password",`<form id="f" class="form">${F("old","Current password","","password",'required autocomplete="current-password"')}${F("new","New password (8+ characters)","","password",'required minlength="8" autocomplete="new-password"')}</form><div class="err" id="er"></div>`,`<button class="btn" data-x>Cancel</button><button class="btn pri" id="sv">Change</button>`);
   $("#sv").onclick=async()=>{if(!$("#f").reportValidity())return;try{await api("password",form());close();toast("Password changed")}catch(e){$("#er").textContent=e.message}}};
 render();
-Promise.all(["books","bank","expense","payroll","production","inventory","dashboard","admin"].map(m=>import("./"+m+".js").then(x=>x.init(APP)).catch(e=>console.error(m,e)))).then(()=>{if(TOKEN)load().catch(e=>{if(e.message!=="Please sign in")toast(e.message)});else showLogin()});
+Promise.all(["books","bank","cheques","expense","payroll","production","inventory","dashboard","admin"].map(m=>import("./"+m+".js").then(x=>x.init(APP)).catch(e=>console.error(m,e)))).then(()=>{if(TOKEN)load().catch(e=>{if(e.message!=="Please sign in")toast(e.message)});else showLogin()});
 setInterval(()=>{if(TOKEN&&!busy&&!dlg.open&&document.visibilityState==="visible")load().catch(()=>{})},30000);
 }
 </script>

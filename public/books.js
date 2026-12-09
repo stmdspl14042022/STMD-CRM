@@ -29,6 +29,25 @@ export function init(app) {
   const old = A.badges; A.badges = () => ({ ...(old ? old() : {}), bills: A.canR("bills") ? outstanding(A.S, A.CTX).bills.filter(b => b.due > 0.5 && b.doc.due && b.doc.due < A.today()).length : 0 });
 }
 const find = (c, id) => id ? A.S[c].find(x => x.id === id) : null;
+/* Cheque details shown on money in / money out when Mode = Cheque. A bounced or stopped cheque cancels the voucher,
+   so the invoice or bill becomes due again. */
+export const CHQ_IN = ["In hand", "Deposited", "Cleared", "Bounced"], CHQ_OUT = ["Issued", "Cleared", "Bounced", "Stopped"];
+export const CHQ_BAD = ["Bounced", "Stopped"];
+function chqUI(f, d, recv) {
+  const box = A.$("#chq");
+  const draw = () => { const on = f.mode.value === "Cheque"; f.ref.required = on; f.ref.placeholder = on ? "Cheque no." : "";
+    box.innerHTML = on ? `${A.F("chqDate", "Cheque date *", d.chqDate || f.date.value, "date", "required")}${recv ? A.F("chqBank", "Drawn on bank", d.chqBank) : ""}
+      ${A.SEL("chqStatus", "Cheque status", d.chqStatus || (recv ? "In hand" : "Issued"), (recv ? CHQ_IN : CHQ_OUT).map(x => [x, x]))}
+      ${recv ? A.F("chqDep", "Deposited on", d.chqDep, "date") : ""}${A.F("chqClr", "Cleared on", d.chqClr, "date")}${A.F("chqBounce", "Bounced / stopped on", d.chqBounce, "date")}` : ""; };
+  f.mode.addEventListener("change", draw); draw();
+}
+function chqSave(v, old) {
+  if (v.mode !== "Cheque") { ["chqDate", "chqBank", "chqStatus", "chqDep", "chqClr", "chqBounce"].forEach(k => delete v[k]); return; }
+  if (CHQ_BAD.includes(v.chqStatus)) { v.status = "Cancelled"; if (!v.chqBounce) v.chqBounce = A.today(); }
+  else if (v.status === "Cancelled" && CHQ_BAD.includes(old.chqStatus)) v.status = "Active";
+  if (v.chqStatus === "Cleared" && !v.chqClr) v.chqClr = A.today();
+  if (v.chqStatus === "Deposited" && !v.chqDep) v.chqDep = A.today();
+}
 const accts = () => allAccounts(A.S);
 const aName = id => (accts().find(a => a.id === id) || {}).name || id;
 const banks = () => accts().filter(a => ["Bank Accounts", "Cash-in-Hand"].includes(a.group));
@@ -130,17 +149,17 @@ export function receiptForm(r, preset) {
   A.open(isNew ? "Record money in" : "Receipt " + r.no, `<form id="f" class="form">${A.F("no", "Receipt no. *", r.no, "text", "required")}${A.F("date", "Date *", r.date, "date", "required")}
     ${A.SEL("party", "Customer *", r.party || "", [["", "Choose customer…"], ...customers().map(c => [c.id, c.name])])}${A.SEL("acct", "Received into", r.acct, banks().map(b => [b.id, b.name]))}
     ${A.F("amount", "Amount received ₹ *", r.amount, "number", 'step="0.01" min="0.01" required')}${A.F("tds", "TDS deducted by customer ₹", r.tds, "number", 'step="0.01" min="0"')}
-    ${A.SEL("mode", "Mode", r.mode, [["NEFT", "NEFT"], ["RTGS", "RTGS"], ["IMPS", "IMPS"], ["UPI", "UPI"], ["Cheque", "Cheque"], ["Cash", "Cash"]])}${A.F("ref", "UTR / cheque no.", r.ref)}
+    ${A.SEL("mode", "Mode", r.mode, [["NEFT", "NEFT"], ["RTGS", "RTGS"], ["IMPS", "IMPS"], ["UPI", "UPI"], ["Cheque", "Cheque"], ["Cash", "Cash"]])}${A.F("ref", "UTR / cheque no.", r.ref)}<span id="chq" style="display:contents"></span>
     ${r.status ? A.SEL("status", "Status", r.status, [["Active", "Active"], ["Cancelled", "Cancelled (bounced / wrong)"]]) : ""}${A.F("notes", "Narration", r.notes, "textarea")}</form>
     <div class="sec">Match to invoices</div><div id="al"></div><div class="err" id="er"></div>`,
     `${!isNew ? `<button class="btn" id="rm" style="margin-right:auto;color:var(--bad)">Delete</button>` : ""}<button class="btn" data-x>Close</button><button class="btn pri" id="sv">Save</button>`);
   const f = A.$("#f"), total = () => (+f.amount.value || 0) + (+f.tds.value || 0);
   const drawAl = () => { A.$("#al").innerHTML = f.party.value ? allocUI("inv", f.party.value, f.party.value === r.party ? r.alloc : []) : '<p class="note">Choose a customer to see open invoices.</p>'; wireAlloc(total); };
-  f.party.onchange = drawAl; drawAl();
+  f.party.onchange = drawAl; drawAl(); chqUI(f, r, true);
   A.$("#sv").onclick = async () => { if (!f.reportValidity()) return; const v = { ...r, ...Object.fromEntries(new FormData(f)) }; v.amount = +v.amount; v.tds = +v.tds || 0; v.alloc = readAlloc();
     const s = v.alloc.reduce((a, x) => a + x.amt, 0); if (s > v.amount + v.tds + 0.01) { A.$("#er").textContent = `Matched ₹${A.inr(s)} is more than received ₹${A.inr(v.amount + v.tds)}.`; return; }
     if ([...document.querySelectorAll(".al")].some(i => +i.value > +i.dataset.due + 0.01)) { A.$("#er").textContent = "An amount is more than that invoice's due."; return; }
-    if (!v.status) v.status = "Active"; delete v.after; const saved = await A.put("receipts", v); A.close(); A.toast("Receipt saved"); if (preset?.after) preset.after(saved); };
+    if (!v.status) v.status = "Active"; chqSave(v, r); delete v.after; const saved = await A.put("receipts", v); A.close(); A.toast("Receipt saved"); if (preset?.after) preset.after(saved); };
   const rm = A.$("#rm"); if (rm) rm.onclick = () => A.ask("Delete receipt " + r.no + "?", async () => { await A.del("receipts", r.id); A.close(); });
 }
 
@@ -156,7 +175,7 @@ export function paymentForm(p, preset) {
   A.open(isNew ? "Record money out" : "Payment " + p.no, `<form id="f" class="form">${A.F("no", "Voucher no. *", p.no, "text", "required")}${A.F("date", "Date *", p.date, "date", "required")}
     ${A.SEL("kind", "Payment for", p.kind, [["vendor", "Vendor bill(s)"], ["account", "Expense, salary, tax or transfer"]])}${A.SEL("acct", "Paid from", p.acct, banks().map(b => [b.id, b.name]))}
     <span id="kv" style="display:contents"></span>
-    ${A.SEL("mode", "Mode", p.mode, [["NEFT", "NEFT"], ["RTGS", "RTGS"], ["IMPS", "IMPS"], ["UPI", "UPI"], ["Cheque", "Cheque"], ["Cash", "Cash"], ["Card", "Card"], ["Auto debit", "Auto debit"]])}${A.F("ref", "UTR / cheque no.", p.ref)}
+    ${A.SEL("mode", "Mode", p.mode, [["NEFT", "NEFT"], ["RTGS", "RTGS"], ["IMPS", "IMPS"], ["UPI", "UPI"], ["Cheque", "Cheque"], ["Cash", "Cash"], ["Card", "Card"], ["Auto debit", "Auto debit"]])}${A.F("ref", "UTR / cheque no.", p.ref)}<span id="chq" style="display:contents"></span>
     ${p.status ? A.SEL("status", "Status", p.status, [["Active", "Active"], ["Cancelled", "Cancelled"]]) : ""}${A.F("notes", "Narration", p.notes, "textarea")}</form><div id="al"></div><div class="tot" id="tot"></div><div class="err" id="er"></div>`,
     `${!isNew ? `<button class="btn" id="rm" style="margin-right:auto;color:var(--bad)">Delete</button>` : ""}<button class="btn" data-x>Close</button><button class="btn pri" id="sv">Save</button>`);
   const f = A.$("#f");
@@ -167,11 +186,11 @@ export function paymentForm(p, preset) {
   const drawAl = () => { if (f.kind.value !== "vendor") { A.$("#al").innerHTML = ""; return; } A.$("#al").innerHTML = '<div class="sec">Match to bills</div>' + (f.party.value ? allocUI("bill", f.party.value, f.party.value === p.party ? p.alloc : []) : '<p class="note">Choose a vendor to see unpaid bills.</p>'); wireAlloc(() => (+f.amount.value || 0) + (+f.tds.value || 0)); if (f.party) f.party.onchange = drawAl; };
   const tot = () => { if (f.kind.value === "vendor" || !f.taxable) { A.$("#tot").innerHTML = ""; return; } const c = payCalc({ taxable: f.taxable.value, gst: f.gst.value, intra: f.intra.value }), t = +f.tds.value || 0;
     A.$("#tot").innerHTML = `<span>Bill amount</span><b>₹${A.inr(c.gross)}</b>${c.c + c.s + c.i ? `<span>GST input credit</span><b>₹${A.inr(c.c + c.s + c.i)}</b>` : ""}${t ? `<span>Less TDS</span><b>₹${A.inr(t)}</b>` : ""}<span class="g">Paid from bank / cash</span><b class="g">₹${A.inr(c.gross - t)}</b>`; };
-  f.kind.onchange = kindUI; kindUI();
+  f.kind.onchange = kindUI; kindUI(); chqUI(f, p, false);
   A.$("#sv").onclick = async () => { if (!f.reportValidity()) return; const v = { ...p, ...Object.fromEntries(new FormData(f)) }; v.tds = +v.tds || 0;
     if (v.kind === "vendor") { v.amount = +v.amount; v.alloc = readAlloc(); const s = v.alloc.reduce((a, x) => a + x.amt, 0); if (s > v.amount + v.tds + 0.01) { A.$("#er").textContent = "Matched amount is more than paid."; return; } delete v.to; }
     else { v.taxable = +v.taxable; v.gst = +v.gst || 0; v.amount = A.n2(payCalc(v).gross - v.tds); if (!v.to) { A.$("#er").textContent = "Choose a ledger."; return; } delete v.alloc; }
-    if (!v.status) v.status = "Active"; delete v.after; const saved = await A.put("payments", v); A.close(); A.toast("Payment saved"); if (preset?.after) preset.after(saved); };
+    if (!v.status) v.status = "Active"; chqSave(v, p); delete v.after; const saved = await A.put("payments", v); A.close(); A.toast("Payment saved"); if (preset?.after) preset.after(saved); };
   const rm = A.$("#rm"); if (rm) rm.onclick = () => A.ask("Delete payment " + p.no + "?", async () => { await A.del("payments", p.id); A.close(); });
 }
 

@@ -10,7 +10,7 @@ Stock, orders, GST invoices with automatic e-invoice / e-way bill, plus **Books*
 | `public/gst-core.js` | GST maths and the NIC e-invoice JSON, shared by the browser and the server |
 | `public/books-core.js` | Accounting engine: postings, trial balance, P&L, balance sheet, ledgers, outstanding, GST returns |
 | `public/payroll-core.js` | Salary computation: LOP, PF (₹25,000 ceiling), EPS, EDLI, ESI, 50% wage rule |
-| `public/books.js`, `expense.js`, `payroll.js`, `admin.js` | Screens for each module |
+| `public/books.js`, `cheques.js`, `expense.js`, `payroll.js`, `admin.js` | Screens for each module |
 | `netlify/functions/api.mjs` | Server: sign-in, data storage (Netlify Blobs), e-invoice and e-way bill calls |
 | `netlify/functions/lib/gsp.mjs` | GSP connection: **test** mode (simulated) or **nic** mode (live) |
 
@@ -98,6 +98,16 @@ Books details:
 - **Not in books:** click **Record receipt / Record payment**. The form is pre-filled, guessing the customer or vendor from the narration, and bank charges, PF, ESI, TDS, rent, electricity and telephone from keywords.
 - **In books, not in bank:** cheques not yet presented and deposits not yet credited.
 - **Reconciliation (BRS):** books balance ± those items = bank balance, with the difference shown.
+
+## Cheques
+
+**Books → Cheques** lists every cheque received from customers and every cheque we issue. Record a cheque under **Money in** or **Money out** with Mode = **Cheque**. The form then asks for the cheque no., cheque date, the bank it is drawn on (for cheques received) and its status.
+
+- **Received:** In hand → Deposited → Cleared, or Bounced. **Issued:** Issued → Cleared, or Bounced / Stopped. Move a cheque along with one click on the Cheques screen; each step records its date.
+- **Bounced or stopped** cancels the receipt or payment, so it drops out of the books and the invoice or bill shows as due again. Record any bounce charges under Money out.
+- A cheque matched to a line on an uploaded bank statement shows as **Cleared** automatically.
+- A cheque dated later than today is flagged **Post-dated**. The tiles show cheques in hand, deposited but not cleared, issued but not cleared, post-dated cheques due in the next 7 days, and bounces this month. Download CSV gives the full register.
+- The receipt or payment still posts to the books on its voucher date. For a post-dated cheque, use the cheque date as the voucher date if it should stay out of the books until then.
 
 ## Payroll notes
 
