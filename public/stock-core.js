@@ -1,6 +1,7 @@
 // Location-aware stock. Every stock movement in the app becomes a row here; all stock figures come from these rows.
-//   MAIN = main store (billing), PROD = production store, SMT = material lying with SMT vendors.
-export const LOCS = { MAIN: "Main store", PROD: "Production store", SMT: "At SMT vendor" };
+//   MAIN = main store (billing), PROD = production store, SMT = material lying with SMT vendors,
+//   REJ = rejected finished goods from production (kept apart, not billable, not counted in stock value).
+export const LOCS = { MAIN: "Main store", PROD: "Production store", SMT: "At SMT vendor", REJ: "Rejected" };
 const live = d => d.status !== "Cancelled";
 let cache = { v: null, M: null };
 
@@ -25,18 +26,18 @@ export function moves(S) {
     if (o.closed) for (const l of st.lines) if (Math.abs(l.left) > 1e-9) { add(o.closedOn, l.p, "SMT", -l.left, "smt", o.id, o.no, o.closeMode === "return" ? "Returned by SMT vendor" : "SMT wastage written off"); if (o.closeMode === "return") add(o.closedOn, l.p, from, l.left, "smt", o.id, o.no, "Returned from SMT"); }
   }
   for (const m of S.prod || []) if (m.status === "Completed") {
-    const d = m.doneDate || m.date; add(d, m.fg, m.to || "MAIN", m.made, "prod", m.id, m.no, "Produced");
+    const d = m.doneDate || m.date; add(d, m.fg, m.to || "MAIN", m.made, "prod", m.id, m.no, "Produced"); add(d, m.fg, "REJ", m.rejected, "prod", m.id, m.no, "Rejected in production");
     for (const l of m.used || []) add(d, l.p, m.from || "PROD", -l.q, "prod", m.id, m.no, "Used in production");
   }
   M.sort((a, b) => a.date.localeCompare(b.date) || b.q - a.q);
   cache = { v: S._v, S, M }; return M;
 }
-/** qty of a part at a location (or all locations when loc is falsy), optionally up to a date */
+/** qty of a part at a location (or all good stock, i.e. every location except Rejected, when loc is falsy), optionally up to a date */
 export function qtyAt(S, pid, loc, upto) {
-  let q = 0; for (const m of moves(S)) if (m.p === pid && (!loc || m.loc === loc) && (!upto || m.date <= upto)) q += m.q; return Math.round(q * 1e4) / 1e4;
+  let q = 0; for (const m of moves(S)) if (m.p === pid && (loc ? m.loc === loc : m.loc !== "REJ") && (!upto || m.date <= upto)) q += m.q; return Math.round(q * 1e4) / 1e4;
 }
-/** all balances at once: { pid: { MAIN, PROD, SMT, total } } */
+/** all balances at once: { pid: { MAIN, PROD, SMT, REJ, total } }. total is good stock only (Rejected is left out). */
 export function balances(S, upto) {
-  const b = {}; for (const m of moves(S)) { if (upto && m.date > upto) continue; const r = b[m.p] ||= { MAIN: 0, PROD: 0, SMT: 0, total: 0 }; r[m.loc] = (r[m.loc] || 0) + m.q; r.total += m.q; }
+  const b = {}; for (const m of moves(S)) { if (upto && m.date > upto) continue; const r = b[m.p] ||= { MAIN: 0, PROD: 0, SMT: 0, REJ: 0, total: 0 }; r[m.loc] = (r[m.loc] || 0) + m.q; if (m.loc !== "REJ") r.total += m.q; }
   return b;
 }

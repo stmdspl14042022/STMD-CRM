@@ -77,10 +77,10 @@ function pStock() {
     <div>${selPart ? partMoves(selPart) : '<p class="note">Click a part to see every movement — received, invoiced, made and used in production.</p>'}</div></div>`;
 }
 function partMoves(pid) {
-  const p = A.P(pid), mv = A.moves(A.S).filter(m => m.p === pid), bal = { MAIN: 0, PROD: 0, SMT: 0 }, B = A.balances(A.S)[pid] || { MAIN: 0, PROD: 0, SMT: 0 };
-  const boms = A.S.boms.filter(b => (b.lines || []).some(l => l.p === pid)).map(b => A.P(b.fg).code), short = { MAIN: "Main", PROD: "Prod.", SMT: "SMT" };
+  const p = A.P(pid), mv = A.moves(A.S).filter(m => m.p === pid), bal = { MAIN: 0, PROD: 0, SMT: 0, REJ: 0 }, B = A.balances(A.S)[pid] || { MAIN: 0, PROD: 0, SMT: 0, REJ: 0 };
+  const boms = A.S.boms.filter(b => (b.lines || []).some(l => l.p === pid)).map(b => A.P(b.fg).code), short = { MAIN: "Main", PROD: "Prod.", SMT: "SMT", REJ: "Rejected" };
   return `<h3 style="margin-top:0">${A.esc(p.code)}</h3><p class="note">${[p.desc, p.pkg, "HSN " + (p.hsn || "—"), "rate ₹" + A.inr(p.buy), boms.length ? "used in " + boms.join(", ") : ""].filter(Boolean).map(A.esc).join(" · ")}</p>
-    <div class="kpis"><div class="kpi"><span>Main store</span><b>${A.qty(B.MAIN)}</b></div><div class="kpi"><span>Production store</span><b>${A.qty(B.PROD)}</b></div><div class="kpi"><span>At SMT</span><b>${A.qty(B.SMT)}</b></div></div>
+    <div class="kpis"><div class="kpi"><span>Main store</span><b>${A.qty(B.MAIN)}</b></div><div class="kpi"><span>Production store</span><b>${A.qty(B.PROD)}</b></div><div class="kpi"><span>At SMT</span><b>${A.qty(B.SMT)}</b></div>${B.REJ ? `<div class="kpi"><span>Rejected</span><b>${A.qty(B.REJ)}</b></div>` : ""}</div>
     <div class="scroll" style="max-height:400px"><table class="mv"><thead><tr><th>Date</th><th>Doc</th><th>Movement</th><th>Store</th><th class="num">Qty</th></tr></thead><tbody>${mv.map(m => `<tr><td>${m.date ? A.dmy(m.date) : ""}</td><td>${A.esc(m.no)}</td><td>${A.esc(m.what)}</td><td>${short[m.loc]}</td><td class="num" style="color:${m.q < 0 ? "var(--bad)" : "var(--ok)"}">${m.q > 0 ? "+" : ""}${A.qty(m.q)}</td></tr>`).join("") || A.emptyRow(5, "No movements.")}</tbody></table></div>
     <div class="tools" style="margin-top:8px">${A.canW("parts") ? `<button class="btn sm" data-edit="parts" data-id="${A.esc(pid)}">Edit part</button>` : ""}${A.canW("xfer") && p.kind !== "Finished" ? `<button class="btn sm" data-fn="issue" data-arg="${A.esc(pid)}">Issue to production</button>` : ""}${A.canW("prod") && p.kind === "Finished" && A.S.boms.some(b => b.fg === pid) ? `<button class="btn sm pri" data-fn="makeFrom" data-arg="${A.esc(A.S.boms.find(b => b.fg === pid).id)}">Make more</button>` : ""}</div>`;
 }

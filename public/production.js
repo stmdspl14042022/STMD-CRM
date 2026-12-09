@@ -1,5 +1,6 @@
 // Production: bills of materials (BOM) and production orders for decoders, drivers, modules and chargers.
-// A completed order uses components from stock and adds the finished goods to stock. No QC / QR steps.
+// A completed order uses components from stock, adds the good units to the main store and keeps rejected units
+// apart in the Rejected store (no failure reasons are recorded).
 let A;
 export function init(app) {
   A = app;
@@ -53,10 +54,10 @@ function bomForm(b) {
 function viewProd() {
   const rows = A.S.prod.filter(m => A.match(m.no, A.P(m.fg).code, A.P(m.fg).cat, m.status)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   const mon = A.today().slice(0, 7), made = A.S.prod.filter(m => m.status === "Completed" && (m.doneDate || "").startsWith(mon));
-  const byCat = {}; made.forEach(m => { const c = A.P(m.fg).cat || "Other"; byCat[c] = (byCat[c] || 0) + (+m.made || 0); });
-  return A.head("Production orders", "Assembly of decoders, drivers, modules and chargers. Completing an order uses patch boards and parts from the production store and adds the finished goods to the main store.", A.search("Search order, product…") + `<button class="btn pri" data-new="prod" data-fn="mo">New production order</button>`) +
-    `<div class="kpis">${["Decoder", "Driver", "Module", "Charger"].map(c => `<div class="kpi"><span>${c}s made this month</span><b>${A.qty(byCat[c] || 0)}</b><small>${A.S.prod.filter(m => m.status === "Planned" && A.P(m.fg).cat === c).reduce((a, m) => a + (+m.qty || 0), 0).toLocaleString("en-IN")} planned</small></div>`).join("")}</div>
-    <div class="sheet scroll"><table class="stack"><thead><tr><th>Order</th><th>Date</th><th>Product</th><th class="num">Qty</th><th class="num">Cost / unit ₹</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(m => `<tr><td><b>${A.esc(m.no)}</b></td><td>${A.dmy(m.date)}${m.doneDate ? `<span class="sub">done ${A.dmy(m.doneDate)}</span>` : ""}</td><td>${A.esc(A.P(m.fg).code)}<span class="sub">${A.esc(A.P(m.fg).cat || "")}</span></td><td class="num">${m.status === "Completed" ? A.qty(m.made) + (+m.made !== +m.qty ? `<span class="sub">of ${A.qty(m.qty)}</span>` : "") : A.qty(m.qty)}</td><td class="num">${m.unitCost ? A.inr(m.unitCost) : "–"}</td><td>${A.chip(m.status)}</td><td class="num"><button class="btn sm" data-fn="mo" data-arg="${A.esc(m.id)}">Open</button></td></tr>`).join("") || A.emptyRow(7, "No production orders yet.")}</tbody></table></div>`;
+  const byCat = {}, rejCat = {}; made.forEach(m => { const c = A.P(m.fg).cat || "Other"; byCat[c] = (byCat[c] || 0) + (+m.made || 0); rejCat[c] = (rejCat[c] || 0) + (+m.rejected || 0); });
+  return A.head("Production orders", "Assembly of decoders, drivers, modules and chargers. Completing an order uses patch boards and parts from the production store, adds the good units to the main store and keeps rejected units separate in the Rejected store.", A.search("Search order, product…") + `<button class="btn pri" data-new="prod" data-fn="mo">New production order</button>`) +
+    `<div class="kpis">${["Decoder", "Driver", "Module", "Charger"].map(c => `<div class="kpi"><span>${c}s made this month</span><b>${A.qty(byCat[c] || 0)}</b><small>${A.S.prod.filter(m => m.status === "Planned" && A.P(m.fg).cat === c).reduce((a, m) => a + (+m.qty || 0), 0).toLocaleString("en-IN")} planned${rejCat[c] ? ` · ${rejCat[c].toLocaleString("en-IN")} rejected` : ""}</small></div>`).join("")}</div>
+    <div class="sheet scroll"><table class="stack"><thead><tr><th>Order</th><th>Date</th><th>Product</th><th class="num">Qty (good)</th><th class="num">Rejected</th><th class="num">Cost / unit ₹</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(m => `<tr><td><b>${A.esc(m.no)}</b></td><td>${A.dmy(m.date)}${m.doneDate ? `<span class="sub">done ${A.dmy(m.doneDate)}</span>` : ""}</td><td>${A.esc(A.P(m.fg).code)}<span class="sub">${A.esc(A.P(m.fg).cat || "")}</span></td><td class="num">${m.status === "Completed" ? A.qty(m.made) + (+m.made !== +m.qty ? `<span class="sub">of ${A.qty(m.qty)}</span>` : "") : A.qty(m.qty)}</td><td class="num">${+m.rejected ? `<span class="chip warn">${A.qty(m.rejected)}</span>` : "–"}</td><td class="num">${m.unitCost ? A.inr(m.unitCost) : "–"}</td><td>${A.chip(m.status)}</td><td class="num"><button class="btn sm" data-fn="mo" data-arg="${A.esc(m.id)}">Open</button></td></tr>`).join("") || A.emptyRow(8, "No production orders yet.")}</tbody></table></div>`;
 }
 function moForm(m, bomId) {
   const isNew = !m; const pre = bomId ? A.S.boms.find(b => b.id === bomId) : null;
@@ -65,7 +66,7 @@ function moForm(m, bomId) {
   A.open(isNew ? "New production order" : "Production " + m.no, `<form id="f" class="form">${A.F("no", "Order no. *", m.no, "text", "required")}${A.F("date", "Planned date *", m.date, "date", "required")}
     ${A.SEL("fg", "Product *", m.fg, [["", "Choose product…"], ...fgs().filter(p => A.S.boms.some(b => b.fg === p.id)).map(p => [p.id, p.code + (p.cat ? " · " + p.cat : "")])])}<span id="bs" style="display:contents"></span>
     ${A.F("qty", "Quantity to make *", m.qty, "number", 'min="1" step="1" required')}${A.F("notes", "Notes", m.notes, "text")}
-    ${done ? `${A.F("doneDate", "Completed on", m.doneDate, "date")}${A.F("made", "Quantity made", m.made, "number")}` : ""}</form>
+    ${done ? `${A.F("doneDate", "Completed on", m.doneDate, "date")}${A.F("made", "Good quantity", m.made, "number")}${A.F("rejected", "Rejected quantity", m.rejected || 0, "number")}` : ""}</form>
     <div class="sec">${done ? "Components used" : "Components needed"}</div><div class="scroll"><table class="lines"><thead><tr><th>Component</th><th class="num">Per unit</th><th class="num">Needed</th><th class="num">Production store</th><th class="num">${done ? "Used" : "Use"}</th></tr></thead><tbody id="ln"></tbody></table></div><div class="tot" id="tot"></div><div class="err" id="er"></div>`,
     `${!isNew && can && !done ? `<button class="btn" id="rm" style="margin-right:auto;color:var(--bad)">Delete</button>` : ""}<button class="btn" data-x>Close</button>
     ${can && !done ? `<button class="btn" id="sv">Save plan</button><button class="btn pri" id="cmp">Complete production</button>` : ""}${can && done && A.me().role === "admin" ? `<button class="btn" id="reopen">Reopen</button>` : ""}`);
@@ -76,7 +77,7 @@ function moForm(m, bomId) {
   const plan = () => { const b = bom(), q = +f.qty.value || 0; return (b?.lines || []).map(l => ({ p: l.p, per: +l.q, need: A.n2(+l.q * q) })); };
   const draw = () => { const pl = plan(); if (!use || (!done && use.length !== pl.length)) use = pl.map(l => ({ p: l.p, q: l.need }));
     ln.innerHTML = pl.map((l, i) => { const st = PS(l.p) + (done ? +(use[i]?.q || 0) : 0); return `<tr><td>${A.esc(A.P(l.p).code)}<span class="sub">${A.esc(A.P(l.p).desc || "")}</span></td><td class="num">${l.per}</td><td class="num">${A.qty(l.need)}</td><td class="num">${st < l.need ? `<span class="chip bad">${A.qty(st)}</span>` : A.qty(st)}</td><td><input class="q num" type="number" min="0" step="0.0001" data-i="${i}" value="${A.esc(use[i]?.q ?? l.need)}" ${done ? "disabled" : ""} aria-label="Quantity used"></td></tr>`; }).join("") || '<tr><td colspan="5" class="note">Choose a product with a BOM.</td></tr>'; tot(); };
-  const tot = () => { const b = bom(), q = +(done ? f.made.value : f.qty.value) || 0, mat = A.n2(use.reduce((a, l) => a + (+l.q || 0) * (+A.P(l.p).buy || 0), 0)), conv = A.n2((+b?.conv || 0) * q);
+  const tot = () => { const b = bom(), q = +(done ? f.made.value : f.qty.value) || 0, built = done ? q + (+f.rejected.value || 0) : q, mat = A.n2(use.reduce((a, l) => a + (+l.q || 0) * (+A.P(l.p).buy || 0), 0)), conv = A.n2((+b?.conv || 0) * built);
     A.$("#tot").innerHTML = `<span>Material</span><b>₹${A.inr(mat)}</b><span>Labour & overhead</span><b>₹${A.inr(conv)}</b><span class="g">Cost per unit</span><b class="g">₹${A.inr(q ? (mat + conv) / q : 0)}</b>`; };
   ln.addEventListener("input", e => { const i = +e.target.dataset.i; if (Number.isNaN(i)) return; use[i].q = e.target.value; tot(); });
   f.fg.onchange = () => { use = null; drawB(); draw(); }; f.qty.oninput = () => { if (!done) use = null; draw(); };
@@ -86,14 +87,16 @@ function moForm(m, bomId) {
   const sv = A.$("#sv"); if (sv) sv.onclick = async () => { if (!f.reportValidity() || !f.bom?.value) { A.$("#er").textContent = f.bom?.value ? "" : "This product has no BOM yet."; return; } await A.put("prod", { ...collect(), status: "Planned" }); A.close(); A.toast("Production order saved"); };
   const cmp = A.$("#cmp"); if (cmp) cmp.onclick = () => { if (!f.reportValidity() || !f.bom?.value) { A.$("#er").textContent = "Choose a product with a BOM."; return; }
     const v = collect(), short = use.filter(l => +l.q > PS(l.p)).map(l => A.P(l.p).code);
-    A.open("Complete " + v.no, `<form id="f2" class="form">${A.F("doneDate", "Completed on *", A.today(), "date", "required")}${A.F("made", "Quantity actually made *", v.qty, "number", 'min="1" step="1" required')}${A.SEL("upd", "Update product cost rate", "yes", [["yes", "Yes — use this batch’s cost per unit"], ["no", "No — keep the current rate"]])}</form>
-      ${short.length ? `<p class="err">Not enough in the production store: ${A.esc(short.join(", "))}. Issue them from the main store first, or completing will make the production store negative.</p>` : ""}<p class="note">Parts come out of the production store; finished goods go into the main store for billing.</p>`,
+    A.open("Complete " + v.no, `<form id="f2" class="form">${A.F("doneDate", "Completed on *", A.today(), "date", "required")}${A.F("made", "Good quantity (passed) *", v.qty, "number", 'min="0" step="1" required')}${A.F("rejected", "Rejected quantity", 0, "number", 'min="0" step="1"')}${A.SEL("upd", "Update product cost rate", "yes", [["yes", "Yes — use this batch’s cost per unit"], ["no", "No — keep the current rate"]])}</form>
+      ${short.length ? `<p class="err">Not enough in the production store: ${A.esc(short.join(", "))}. Issue them from the main store first, or completing will make the production store negative.</p>` : ""}<p class="note">Parts come out of the production store. Good units go into the main store for billing; rejected units go into the Rejected store, kept separate and not billable. Their material cost is carried by the good units.</p><div class="err" id="er2"></div>`,
       `<button class="btn" data-x>Back</button><button class="btn pri" id="ok">Complete</button>`);
-    A.$("#ok").onclick = async () => { const g = A.$("#f2"); if (!g.reportValidity()) return; const x = Object.fromEntries(new FormData(g)), made = +x.made, used = use.filter(l => l.p && +l.q > 0).map(l => ({ p: l.p, q: +l.q }));
-      const b = A.S.boms.find(b => b.id === v.bom), cost = A.n2((used.reduce((a, l) => a + l.q * (+A.P(l.p).buy || 0), 0) + (+b?.conv || 0) * made) / made);
-      await A.put("prod", { ...v, status: "Completed", doneDate: x.doneDate, made, used, unitCost: cost });
-      if (x.upd === "yes" && A.canW("parts")) await A.put("parts", { ...A.P(v.fg), buy: cost });
-      A.close(); A.toast(`${A.qty(made)} × ${A.P(v.fg).code} added to the main store`); }; };
-  const re = A.$("#reopen"); if (re) re.onclick = () => A.ask("Reopen this order? Its stock movements will be undone until it is completed again.", async () => { await A.put("prod", { ...m, status: "Planned", doneDate: "", made: 0, used: [] }); A.close(); }, "Reopen");
+    A.$("#ok").onclick = async () => { const g = A.$("#f2"); if (!g.reportValidity()) return; const x = Object.fromEntries(new FormData(g)), made = +x.made || 0, rejected = +x.rejected || 0, used = use.filter(l => l.p && +l.q > 0).map(l => ({ p: l.p, q: +l.q }));
+      if (made + rejected < 1) { A.$("#er2").textContent = "Enter the good quantity, the rejected quantity, or both."; return; }
+      // labour is spent on every unit built (good + rejected); the whole batch cost is spread over the good units
+      const b = A.S.boms.find(b => b.id === v.bom), batch = used.reduce((a, l) => a + l.q * (+A.P(l.p).buy || 0), 0) + (+b?.conv || 0) * (made + rejected), cost = made ? A.n2(batch / made) : 0;
+      await A.put("prod", { ...v, status: "Completed", doneDate: x.doneDate, made, rejected, used, unitCost: cost });
+      if (x.upd === "yes" && made && A.canW("parts")) await A.put("parts", { ...A.P(v.fg), buy: cost });
+      A.close(); A.toast(`${A.qty(made)} × ${A.P(v.fg).code} added to the main store` + (rejected ? `, ${A.qty(rejected)} to Rejected` : "")); }; };
+  const re = A.$("#reopen"); if (re) re.onclick = () => A.ask("Reopen this order? Its stock movements will be undone until it is completed again.", async () => { await A.put("prod", { ...m, status: "Planned", doneDate: "", made: 0, rejected: 0, used: [] }); A.close(); }, "Reopen");
   const rm = A.$("#rm"); if (rm) rm.onclick = () => A.ask("Delete production order " + m.no + "?", async () => { await A.del("prod", m.id); A.close(); });
 }
