@@ -53,6 +53,14 @@ The app starts in **test mode**. IRNs are simulated and marked "Test", and invoi
 
 Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, change `GSP_BASE_URL` to production.
 
+## Screens at a glance
+
+- **Purchase Orders:** tabs for *Pending orders* and *Completed orders* (fully received or cancelled).
+- **Incoming:** tabs for *Import invoices* and *Purchase invoices*; each goods receipt has an Invoice type.
+- **Customer Orders:** four tabs: *Component pending / complete* and *Finished good pending / complete*. An order with both kinds of item shows in both.
+- **Sales invoice** (was Outgoing): each invoice has a **Payment terms** field, filled from the customer's terms and printed on the invoice.
+- The menu shows no pending-work counts.
+
 ## How it works day to day
 
 - **New invoice → Save** keeps it without an IRN, so you can check it. If the IRN was already generated elsewhere (portal, Tally), open **E-invoice already generated elsewhere?** on the invoice, or press **Enter IRN** in the GST register, type the IRN, Ack no. and e-way bill no., and Save. Nothing is sent to the portal. **Generate IRN** (on the invoice, or on its row in the GST register) saves any changes and gets the IRN, Ack number and QR code in a few seconds. If a vehicle number or transporter ID was entered, the e-way bill comes back too.
