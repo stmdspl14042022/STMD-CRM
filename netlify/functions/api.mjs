@@ -4,15 +4,15 @@ import * as gsp from "./lib/gsp.mjs";
 import { einvPayload, ewbByIrnPayload, validate, calc, EWB_LIMIT } from "../../public/gst-core.js";
 
 export const config = { path: "/api/*" };
-const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod", "xfer", "smt", "plans", "bankst"];
+const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod", "xfer", "smt", "plans", "bankst", "rma"];
 const ALL = COLS;
 /* Who may read / write each collection. Everyone may file their own expense claims. */
 export const ROLES = {
   admin:    { label: "Admin",    r: ALL, w: ALL, gst: true, approve: true },
   accounts: { label: "Accounts", r: ALL, w: ["parties", "so", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "bankst"], gst: true, approve: true },
-  // every role that sees stock also reads every stock-moving record (grn, inv, xfer, smt, prod) so its figures are right
-  sales:    { label: "Sales",    r: ["parts", "parties", "so", "inv", "receipts", "accounts", "expenses", "boms", "prod", "grn", "xfer", "smt", "plans"], w: ["parties", "so", "inv", "expenses"], gst: true },
-  store:    { label: "Store",    r: ["parts", "parties", "po", "grn", "so", "inv", "bills", "accounts", "expenses", "boms", "prod", "xfer", "smt", "plans"], w: ["parts", "po", "grn", "boms", "prod", "xfer", "smt", "plans", "expenses"] }
+  // every role that sees stock also reads every stock-moving record (grn, inv, xfer, smt, prod, rma) so its figures are right
+  sales:    { label: "Sales",    r: ["parts", "parties", "so", "inv", "receipts", "accounts", "expenses", "boms", "prod", "grn", "xfer", "smt", "plans", "rma"], w: ["parties", "so", "inv", "expenses"], gst: true },
+  store:    { label: "Store",    r: ["parts", "parties", "po", "grn", "so", "inv", "bills", "accounts", "expenses", "boms", "prod", "xfer", "smt", "plans", "rma"], w: ["parts", "po", "grn", "boms", "prod", "xfer", "smt", "plans", "expenses", "rma"] }
 };
 
 /* ---------- storage: Netlify Blobs, or a folder when LOCAL_STORE is set (for testing) ---------- */

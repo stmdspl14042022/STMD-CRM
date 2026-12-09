@@ -10,7 +10,7 @@ Stock, orders, GST invoices with automatic e-invoice / e-way bill, plus **Books*
 | `public/gst-core.js` | GST maths and the NIC e-invoice JSON, shared by the browser and the server |
 | `public/books-core.js` | Accounting engine: postings, trial balance, P&L, balance sheet, ledgers, outstanding, GST returns |
 | `public/payroll-core.js` | Salary computation: LOP, PF (₹25,000 ceiling), EPS, EDLI, ESI, 50% wage rule |
-| `public/books.js`, `cheques.js`, `expense.js`, `payroll.js`, `admin.js` | Screens for each module |
+| `public/books.js`, `cheques.js`, `returns.js`, `expense.js`, `payroll.js`, `admin.js` | Screens for each module |
 | `netlify/functions/api.mjs` | Server: sign-in, data storage (Netlify Blobs), e-invoice and e-way bill calls |
 | `netlify/functions/lib/gsp.mjs` | GSP connection: **test** mode (simulated) or **nic** mode (live) |
 
@@ -72,6 +72,17 @@ Stores: **Main store** (what you bill from), **Production store** (material for 
 4. **Production store:** production components and PCBs are bought and received **straight into the production store**. Purchase orders have "Deliver to: Production store", and goods received against them land there automatically. Parts marked "Receive into: Production store" in Parts Master default there too. Issuing from or returning to the main store is still possible but optional.
 5. **SMT job work:** send the kit to the SMT vendor and print the job-work delivery challan (rule 55). When boards come back, **Receive patch boards**; the kit used is worked out from the BOM. **Close order** to return or write off leftover kit. Enter the vendor's invoice under Purchase bills → "SMT / job work charges".
 6. **Production orders:** assemble from the production store; **Complete production** asks for the **good quantity** and the **rejected quantity**. Good units go to the main store for billing. Rejected units go to a separate **Rejected** store: they show in their own column on Stock, can't be invoiced and aren't counted in stock value. The batch's full cost (parts and labour for every unit built) is spread over the good units. No failure reasons are recorded.
+
+## Market returns (field failures and repairs)
+
+**Production → Market returns** tracks failed units sent back by customers.
+
+1. **Record market return:** customer, product, quantity received and the customer's challan or reference. The units go into a separate **Market returns** store, shown in its own column on Stock and not counted as good stock or stock value.
+2. **Issue components:** parts used to repair them, from the production store (or main store). Stock goes down and the value is shown against the return.
+3. For each failed unit, record **Repaired → back to customer**, **Repaired → main store** (good stock again) or **Scrap**.
+4. **Issue replacement:** a unit from fresh production goes from the main store to the customer, without an invoice.
+
+Each return shows units still **at repair** and units still **owed to the customer**, and closes itself when both reach zero. The screen also totals returns by customer and by product, with the value of components used, and downloads as CSV. Store and Admin can record; Sales and Accounts can view.
 
 ## Dashboard
 

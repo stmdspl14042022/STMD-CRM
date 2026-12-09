@@ -1,7 +1,17 @@
 // Location-aware stock. Every stock movement in the app becomes a row here; all stock figures come from these rows.
 //   MAIN = main store (billing), PROD = production store, SMT = material lying with SMT vendors,
-//   REJ = rejected finished goods from production (kept apart, not billable, not counted in stock value).
-export const LOCS = { MAIN: "Main store", PROD: "Production store", SMT: "At SMT vendor", REJ: "Rejected" };
+//   REJ = rejected finished goods from production, RET = failed units returned from the market awaiting repair.
+//   REJ and RET are kept apart: not billable and not counted in good stock or stock value.
+export const LOCS = { MAIN: "Main store", PROD: "Production store", SMT: "At SMT vendor", REJ: "Rejected", RET: "Market returns" };
+export const APART = new Set(["REJ", "RET"]);
+
+/** Market return (RMA) arithmetic. Each failed unit is either repaired and sent back, repaired into the main store or
+ *  scrapped; separately, the customer is made good by a repaired unit sent back or a replacement from fresh stock. */
+export function rmaStatus(d) {
+  const t = { back: 0, stock: 0, scrap: 0, replace: 0 }; for (const o of d.outs || []) t[o.type] = (t[o.type] || 0) + (+o.qty || 0);
+  const qty = +d.qty || 0, atRepair = qty - t.back - t.stock - t.scrap, owed = qty - t.back - t.replace;
+  return { ...t, qty, atRepair, owed, closed: d.status === "Cancelled" || (atRepair <= 0 && owed <= 0) };
+}
 const live = d => d.status !== "Cancelled";
 let cache = { v: null, M: null };
 
@@ -29,15 +39,25 @@ export function moves(S) {
     const d = m.doneDate || m.date; add(d, m.fg, m.to || "MAIN", m.made, "prod", m.id, m.no, "Produced"); add(d, m.fg, "REJ", m.rejected, "prod", m.id, m.no, "Rejected in production");
     for (const l of m.used || []) add(d, l.p, m.from || "PROD", -l.q, "prod", m.id, m.no, "Used in production");
   }
+  for (const r of S.rma || []) {
+    if (!live(r)) continue; add(r.date, r.fg, "RET", r.qty, "rma", r.id, r.no, "Market return received");
+    for (const i of r.issues || []) for (const l of i.lines || []) add(i.date, l.p, i.from || "PROD", -l.q, "rma", r.id, r.no, "Issued for repair");
+    for (const o of r.outs || []) {
+      if (o.type === "back") add(o.date, r.fg, "RET", -o.qty, "rma", r.id, r.no, "Repaired, sent back to customer");
+      if (o.type === "stock") { add(o.date, r.fg, "RET", -o.qty, "rma", r.id, r.no, "Repaired, moved to main store"); add(o.date, r.fg, "MAIN", o.qty, "rma", r.id, r.no, "Repaired unit from market return"); }
+      if (o.type === "scrap") add(o.date, r.fg, "RET", -o.qty, "rma", r.id, r.no, "Market return scrapped");
+      if (o.type === "replace") add(o.date, r.fg, "MAIN", -o.qty, "rma", r.id, r.no, "Replacement issued to customer");
+    }
+  }
   M.sort((a, b) => a.date.localeCompare(b.date) || b.q - a.q);
   cache = { v: S._v, S, M }; return M;
 }
 /** qty of a part at a location (or all good stock, i.e. every location except Rejected, when loc is falsy), optionally up to a date */
 export function qtyAt(S, pid, loc, upto) {
-  let q = 0; for (const m of moves(S)) if (m.p === pid && (loc ? m.loc === loc : m.loc !== "REJ") && (!upto || m.date <= upto)) q += m.q; return Math.round(q * 1e4) / 1e4;
+  let q = 0; for (const m of moves(S)) if (m.p === pid && (loc ? m.loc === loc : !APART.has(m.loc)) && (!upto || m.date <= upto)) q += m.q; return Math.round(q * 1e4) / 1e4;
 }
-/** all balances at once: { pid: { MAIN, PROD, SMT, REJ, total } }. total is good stock only (Rejected is left out). */
+/** all balances at once: { pid: { MAIN, PROD, SMT, REJ, RET, total } }. total is good stock only (Rejected and Market returns are left out). */
 export function balances(S, upto) {
-  const b = {}; for (const m of moves(S)) { if (upto && m.date > upto) continue; const r = b[m.p] ||= { MAIN: 0, PROD: 0, SMT: 0, REJ: 0, total: 0 }; r[m.loc] = (r[m.loc] || 0) + m.q; if (m.loc !== "REJ") r.total += m.q; }
+  const b = {}; for (const m of moves(S)) { if (upto && m.date > upto) continue; const r = b[m.p] ||= { MAIN: 0, PROD: 0, SMT: 0, REJ: 0, RET: 0, total: 0 }; r[m.loc] = (r[m.loc] || 0) + m.q; if (!APART.has(m.loc)) r.total += m.q; }
   return b;
 }
