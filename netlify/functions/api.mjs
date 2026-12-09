@@ -18,17 +18,18 @@ export const ROLES = {
 /* ---------- storage: Netlify Blobs, or a folder when LOCAL_STORE is set (for testing) ---------- */
 let _store;
 async function store() {
-  if (_store) return _store;
   if (process.env.LOCAL_STORE) {
+    if (_store) return _store;
     const fs = await import("node:fs/promises"), path = await import("node:path"); const dir = process.env.LOCAL_STORE;
     await fs.mkdir(dir, { recursive: true });
     const f = k => path.join(dir, k.replace(/[^a-z0-9_-]/gi, "_") + ".json");
     _store = { get: async k => { try { return JSON.parse(await fs.readFile(f(k), "utf8")) } catch { return null } }, set: (k, v) => fs.writeFile(f(k), JSON.stringify(v)) };
-  } else {
-    const { getStore } = await import("@netlify/blobs"); const s = getStore({ name: "stmd-crm", consistency: "strong" });
-    _store = { get: k => s.get(k, { type: "json" }), set: (k, v) => s.setJSON(k, v) };
+    return _store;
   }
-  return _store;
+  // Netlify Blobs: open the store fresh on every call. Netlify gives each request a short-lived access token, so a store
+  // kept from an earlier request in a warm function fails with "Failed to decode token: Token expired".
+  const { getStore } = await import("@netlify/blobs"); const s = getStore({ name: "stmd-crm", consistency: "strong" });
+  return { get: k => s.get(k, { type: "json" }), set: (k, v) => s.setJSON(k, v) };
 }
 const getCol = async c => (await (await store()).get("col-" + c)) || {};
 let chain = Promise.resolve(); // serialise writes inside one function instance
@@ -105,7 +106,12 @@ async function gstFail(id, e) {
 }
 
 /* ---------- router ---------- */
+// Any unexpected failure comes back as JSON with the reason, so the app shows it instead of a bare "Error 502".
 export default async (req) => {
+  try { return await route(req); }
+  catch (e) { console.error("api failed:", req.method, new URL(req.url).pathname, e); return json({ error: "Server error: " + (e && e.message || String(e)) }, 500); }
+};
+async function route(req) {
   const url = new URL(req.url), route = url.pathname.replace(/^\/api\//, ""), body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
   if (route === "login") {
     if (!process.env.APP_PASSWORD) return json({ error: "APP_PASSWORD is not set in Netlify environment variables" }, 500);
@@ -210,4 +216,4 @@ export default async (req) => {
       default: return json({ error: "Not found" }, 404);
     }
   } catch (e) { return json({ error: e.message || String(e) }, 400); }
-};
+}

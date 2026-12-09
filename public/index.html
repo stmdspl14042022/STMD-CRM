@@ -142,8 +142,8 @@ function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");cl
 
 /* ---------- storage (server API) ---------- */
 async function api(path,body){const r=await fetch("/api/"+path,{method:body?"POST":"GET",headers:{"content-type":"application/json",authorization:"Bearer "+TOKEN},body:body?JSON.stringify(body):undefined});
-  let j={};try{j=await r.json()}catch(e){}if(r.status===401&&path!=="login"){try{localStorage.removeItem("stmd-token")}catch(e){}showLogin();throw new Error("Please sign in")}
-  if(!r.ok){const e=new Error(j.error||("Error "+r.status));e.problems=j.problems;e.data=j;throw e}return j}
+  let j={},raw="";try{raw=await r.text();j=JSON.parse(raw)}catch(e){}if(r.status===401&&path!=="login"){try{localStorage.removeItem("stmd-token")}catch(e){}showLogin();throw new Error("Please sign in")}
+  if(!r.ok){const e=new Error(j.error||("Error "+r.status+(raw?": "+raw.replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,160):"")));e.problems=j.problems;e.data=j;throw e}return j}
 function upsert(col,o){const a=S[col],i=a.findIndex(x=>x.id===o.id);i<0?a.push(o):a[i]=o;S._v=(S._v||0)+1}
 async function put(col,o){try{const r=await api("save",{col,doc:o});upsert(col,r.doc);render();return r.doc}catch(e){toast("Not saved: "+e.message);throw e}}
 async function del(col,id){try{await api("delete",{col,id});S[col]=S[col].filter(x=>x.id!==id);S._v=(S._v||0)+1;render()}catch(e){toast(e.message)}}
