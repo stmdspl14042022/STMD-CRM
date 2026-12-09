@@ -55,7 +55,7 @@ Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, chan
 
 ## How it works day to day
 
-- **New invoice → Save & generate IRN.** The IRN, Ack number and QR code come back in a few seconds. If a vehicle number or transporter ID was entered, the e-way bill comes back too.
+- **New invoice → Save** keeps it without an IRN, so you can check it. If the IRN was already generated elsewhere (portal, Tally), open **E-invoice already generated elsewhere?** on the invoice, or press **Enter IRN** in the GST register, type the IRN, Ack no. and e-way bill no., and Save. Nothing is sent to the portal. **Generate IRN** (on the invoice, or on its row in the GST register) saves any changes and gets the IRN, Ack number and QR code in a few seconds. If a vehicle number or transporter ID was entered, the e-way bill comes back too.
 - Invoices over ₹50,000 with no transport details get a prompt: **Add transport & generate**.
 - **Cancel IRN** works within 24 hours of generation (an IRP rule). After that, issue a credit note. Cancel the e-way bill on the e-way bill portal.
 - If the portal refuses an invoice, the reason shows on the invoice row (e.g. an invalid HSN). Fix the customer or part details, then press **Generate IRN** again.
