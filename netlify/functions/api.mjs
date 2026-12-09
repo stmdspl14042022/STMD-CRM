@@ -33,7 +33,8 @@ async function store() {
 }
 const getCol = async c => (await (await store()).get("col-" + c)) || {};
 let chain = Promise.resolve(); // serialise writes inside one function instance
-const mutate = (c, fn) => (chain = chain.then(async () => { const s = await store(); const v = (await s.get("col-" + c)) || {}; const r = await fn(v); await s.set("col-" + c, v); return r; }));
+// A failed write (e.g. a duplicate number) must not block the writes after it, so the chain itself never stays rejected.
+const mutate = (c, fn) => { const p = chain.then(async () => { const s = await store(); const v = (await s.get("col-" + c)) || {}; const r = await fn(v); await s.set("col-" + c, v); return r; }); chain = p.catch(() => {}); return p; };
 const tokenCache = { get: async () => (await store()).get("gsp-token"), set: async v => (await store()).set("gsp-token", v) };
 
 /* ---------- users & sessions ---------- */
