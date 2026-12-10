@@ -153,10 +153,83 @@ const order = (col, type, title, file, refL, dueL) => ({
   }
 });
 
+/* shared: next running number for a document type, counting numbers already given in this upload */
+function numberer(col, pre) { const next = {}; return date => { const f = A.fy(date); if (next[f] == null) { const m = new RegExp("^" + pre + "/" + f + "/(\\d+)$"); next[f] = S()[col].reduce((a, d) => { const x = m.exec(d.no || ""); return x ? Math.max(a, +x[1]) : a; }, 0); } return pre + "/" + f + "/" + String(++next[f]).padStart(4, "0"); }; }
+const groupBy = (rows, key) => { const g = new Map(); for (const r of rows) { const k = key(r); if (!g.has(k)) g.set(k, []); g.get(k).push(r); } return g; };
+const docLines = (rs, e, rateOf) => { const lines = []; for (const r of rs) { const p = partBy(r.p), q = toNum(r.q);
+  if (!p) e.push(`Row ${r._row}: part ${str(r.p) || "(empty)"} is not in Parts Master`); if (!(q > 0)) e.push(`Row ${r._row}: qty must be more than 0`);
+  const rate = r.r == null || r.r === "" ? rateOf(p) : toNum(r.r); if (p && !(rate >= 0)) e.push(`Row ${r._row}: rate is not a number`);
+  if (p && q > 0) lines.push({ p: p.id, q, r: rate || 0 }); } return lines; };
+
+const PURCHASE = {
+  col: "grn", title: "Purchase invoices", file: "STMD_purchase_invoices", grouped: true,
+  cols: [["kind", "Invoice type", 1, "Purchase (domestic) or Import"], ["ref", "Vendor invoice no.", 1, "Same number + vendor on several rows = one invoice"], ["date", "Invoice date", 1, "DD-MM-YYYY", "date"],
+    ["party", "Vendor", 1, "Name or GSTIN, as in Customers & vendors"], ["po", "Against PO number"], ["loc", "Receive into", 0, "MAIN or PROD (blank = MAIN)"], ["no", "Goods receipt number", 0, "Blank = next number"],
+    ["p", "Part code", 1], ["q", "Qty", 1], ["r", "Rate ₹", 1, "Before GST; for imports the landed rate in ₹"], ["notes", "Notes"]],
+  rows: () => S().grn.flatMap(d => d.lines.map(l => ({ kind: d.kind || "Purchase", ref: d.ref, date: d.date, party: A.PT(d.party).name, po: d.po ? (S().po.find(x => x.id === d.po) || {}).no : "", loc: d.loc || "MAIN", no: d.no, p: A.P(l.p).code, q: l.q, r: l.r, notes: d.notes }))),
+  build(rows) {
+    const num = numberer("grn", "GRN"), out = [], seenNo = new Set();
+    for (const [, rs] of groupBy(rows, r => up(r.party) + "|" + up(r.ref) + "|" + (up(r.ref) ? "" : r._row))) {
+      const e = [], w = [], h = rs[0], date = toISO(h.date), party = partyBy(h.party, "Vendor");
+      const kind = pick(h.kind, [["Purchase", "purchase", "domestic"], ["Import", "import"]], "Purchase"); if (!kind) e.push("Invoice type must be Purchase or Import");
+      if (!str(h.ref)) e.push("Vendor invoice no. is empty");
+      if (!date) e.push("Invoice date is missing or not a date");
+      if (!party) e.push(`Vendor “${str(h.party)}” is not in Customers & vendors`);
+      if (party && str(h.ref) && S().grn.some(g => g.party === party.id && up(g.ref) === up(h.ref))) e.push("This vendor invoice is already in Incoming");
+      let po = null; if (str(h.po)) { po = S().po.find(x => up(x.no) === up(h.po)); if (!po) e.push("PO " + str(h.po) + " not found"); else if (party && po.party !== party.id) e.push("PO " + po.no + " is for another vendor"); }
+      const loc = up(h.loc) || (po?.loc) || "MAIN"; if (!["MAIN", "PROD"].includes(loc)) e.push("Receive into must be MAIN or PROD");
+      let no = str(h.no); if (no && (S().grn.some(x => up(x.no) === up(no)) || seenNo.has(up(no)))) e.push("Goods receipt number " + no + " is already used");
+      if (!no && date && !e.length) no = num(date); seenNo.add(up(no));
+      const lines = docLines(rs, e, p => +p.buy || 0);
+      if (po) for (const l of lines) if (!po.lines.some(x => x.p === l.p)) w.push(A.P(l.p).code + " is not on PO " + po.no);
+      const doc = { no, date, party: party?.id, ref: str(h.ref), po: po?.id || "", loc, kind, notes: str(h.notes), lines };
+      const val = lines.reduce((a, l) => a + l.q * l.r, 0);
+      out.push({ row: rs.map(r => r._row).join(", "), label: `${kind} · ${str(h.ref)} · ${party?.name || str(h.party)} · ${lines.length} items · ₹${A.inr(val)}`, isNew: true, errors: e, warn: w, doc });
+    }
+    return out;
+  }
+};
+
+const SALES = {
+  col: "inv", title: "Sales invoices", file: "STMD_sales_invoices", grouped: true,
+  cols: [["no", "Invoice number", 0, "Blank = next number; same number on several rows = one invoice"], ["date", "Invoice date", 1, "DD-MM-YYYY", "date"], ["party", "Customer", 1, "Name or GSTIN, as in Customers & vendors"],
+    ["ref", "Customer PO ref."], ["so", "Against customer order", 0, "Our order number, e.g. SO/26-27/0001"], ["payTerms", "Payment terms", 0, "Blank = customer's terms"], ["shipTo", "Ship to (if different)", 0, "Name or GSTIN"],
+    ["p", "Part code", 1], ["q", "Qty", 1], ["r", "Rate ₹", 1, "Before GST"], ["veh", "Vehicle number"], ["tname", "Transporter name"], ["tid", "Transporter GSTIN / ID"], ["dist", "Distance km", 0, "0 = from PIN codes"],
+    ["irn", "IRN (if already generated)", 0, "Only for e-invoices made outside the app"], ["ack", "Ack number"], ["ackDt", "Ack date"], ["ewb", "E-way bill number"], ["notes", "Notes"]],
+  rows: () => S().inv.filter(d => d.status !== "Cancelled").flatMap(d => d.lines.map(l => ({ no: d.no, date: d.date, party: A.PT(d.party).name, ref: d.ref, so: d.so ? (S().so.find(x => x.id === d.so) || {}).no : "", payTerms: d.payTerms, shipTo: d.shipTo ? A.PT(d.shipTo).name : "",
+    p: A.P(l.p).code, q: l.q, r: l.r, veh: d.tr?.veh, tname: d.tr?.tname, tid: d.tr?.tid, dist: d.tr?.dist, irn: d.irn, ack: d.ack, ackDt: d.ackDt, ewb: d.ewb, notes: d.notes }))),
+  build(rows) {
+    const num = numberer("inv", "ST"), out = [], use = {};
+    for (const [, rs] of groupBy(rows, r => str(r.no) ? "N|" + up(r.no) : "A|" + up(r.party) + "|" + toISO(r.date) + "|" + up(r.ref))) {
+      const e = [], w = [], h = rs[0], date = toISO(h.date), party = partyBy(h.party, "Customer");
+      if (!date) e.push("Invoice date is missing or not a date");
+      if (!party) e.push(`Customer “${str(h.party)}” is not in Customers & vendors`);
+      let no = str(h.no); if (no && S().inv.some(x => up(x.no) === up(no))) e.push("Invoice number " + no + " already exists in the app");
+      if (no && no.length > 16) e.push("Invoice number can be at most 16 characters");
+      let so = null; if (str(h.so)) { so = S().so.find(x => up(x.no) === up(h.so)); if (!so) e.push("Customer order " + str(h.so) + " not found"); else if (party && so.party !== party.id) e.push("Order " + so.no + " is for another customer"); }
+      let ship = null; if (str(h.shipTo)) { ship = partyBy(h.shipTo); if (!ship) e.push(`Ship-to “${str(h.shipTo)}” is not in Customers & vendors`); }
+      const irn = str(h.irn).toLowerCase(); if (irn && !/^[0-9a-f]{64}$/.test(irn)) e.push("IRN must be 64 characters (0-9, a-f)"); if (irn && !str(h.ack)) e.push("Enter the Ack number with the IRN");
+      const ewb = str(h.ewb).replace(/\.0$/, ""); if (ewb && !/^\d{12}$/.test(ewb)) e.push("E-way bill number must be 12 digits");
+      const lines = docLines(rs, e, p => +p.sell || 0);
+      for (const l of lines) { use[l.p] = (use[l.p] || 0) + l.q; if (use[l.p] > A.stockOf(l.p)) w.push(`Not enough stock for ${A.P(l.p).code} (${A.qty(A.stockOf(l.p))} free)`); }
+      if (!no && date && !e.length) no = num(date);
+      const veh = up(h.veh).replace(/\s/g, "");
+      const doc = { no, date, party: party?.id, so: so?.id || "", ref: str(h.ref), payTerms: str(h.payTerms) || party?.terms || "", shipTo: ship?.id || "", lines, notes: str(h.notes), status: "Active",
+        tr: { mode: "1", veh, dist: toNum(h.dist), tname: str(h.tname), tid: up(h.tid), lr: "", lrdt: "" } };
+      if (irn) Object.assign(doc, { irn, ack: str(h.ack).replace(/\.0$/, ""), ackDt: str(h.ackDt), irnManual: true, irnTest: false });
+      if (ewb) doc.ewb = ewb;
+      const t = party && lines.length ? A.calc(doc).total : lines.reduce((a, l) => a + l.q * l.r, 0);
+      out.push({ row: rs.map(r => r._row).join(", "), label: `${no || "(new)"} · ${party?.name || str(h.party)} · ${lines.length} items · ₹${A.inr(t)}${irn ? " · IRN entered" : ""}`, isNew: true, errors: e, warn: [...new Set(w)], doc });
+    }
+    return out;
+  }
+};
+
 const SPECS = {
   parts: PARTS, parties: PARTIES, employees: EMPLOYEES, boms: BOMS,
   po: order("po", "Vendor", "Purchase orders", "STMD_purchase_orders", "Vendor quote ref.", "Expected delivery"),
-  so: order("so", "Customer", "Customer orders", "STMD_customer_orders", "Customer PO number", "Promised dispatch")
+  so: order("so", "Customer", "Customer orders", "STMD_customer_orders", "Customer PO number", "Promised dispatch"),
+  grn: PURCHASE, inv: SALES
 };
 
 /* ---------- init: add the two buttons to each screen ---------- */
@@ -179,7 +252,9 @@ function download(view, blank) {
     ["• Upload the sheet from the same screen with “Excel upload”. You will see every row checked before anything is saved."],
     ...(sp.col === "parts" || sp.col === "parties" || sp.col === "employees" ? [["• Rows whose " + ({ parts: "part code", parties: "GSTIN (or name)", employees: "employee code" }[sp.col]) + " already exists update that record; other rows are added."]] : []),
     ...(sp.col === "boms" ? [["• A BOM with the same item and version is replaced by the rows in the sheet."]] : []),
-    ...(sp.grouped && sp.col !== "boms" ? [["• Orders already in the app are not changed; give new orders a new number or leave Number blank."]] : []),
+    ...(sp.col === "po" || sp.col === "so" ? [["• Orders already in the app are not changed; give new orders a new number or leave Number blank."]] : []),
+    ...(sp.col === "inv" ? [["• Invoices are saved without an IRN (unless you fill in one made elsewhere). Generate IRNs in E-Invoice & E-Way Bill. GST is worked out from the part and the customer’s state."]] : []),
+    ...(sp.col === "grn" ? [["• Stock is added to the store in Receive into. A vendor invoice already in Incoming is skipped."]] : []),
     [""], ["Column", "Required", "What to enter"], ...sp.cols.map(c => [c[1], c[2] ? "Yes" : "", c[3] || ""])];
   const blob = xlsx([{ name: sp.title.slice(0, 31), rows: [head, ...data], widths: sp.cols.map(c => Math.max(12, Math.min(34, c[1].length + 4))), header: true }, { name: "Notes", rows: notes, widths: [34, 10, 70] }]);
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = sp.file + (blank ? "_template" : "_" + A.today()) + ".xlsx"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -227,7 +302,7 @@ function preview(sp, items) {
   const bad = items.filter(x => x.errors.length), ok = items.length - bad.length, add = items.filter(x => !x.errors.length && x.isNew).length;
   const list = items.slice().sort((a, b) => !!b.errors.length - !!a.errors.length).slice(0, 300);
   A.$("#xp").innerHTML = `<div class="note" style="margin:12px 0"><b>${items.length}</b> ${sp.grouped ? "documents" : "rows"} read: <b>${add}</b> new, <b>${ok - add}</b> update${bad.length ? `, <b style="color:var(--bad)">${bad.length} with errors (will be skipped)</b>` : ""}.</div>
-    <div class="scroll" style="max-height:340px"><table class="lines"><thead><tr><th>Row</th><th>Record</th><th>Result</th></tr></thead><tbody>${list.map(x => `<tr><td>${A.esc(x.row)}</td><td>${A.esc(x.label)}</td><td>${x.errors.length ? `<span style="color:var(--bad)">${x.errors.map(A.esc).join("<br>")}</span>` : x.isNew ? A.chip("New") : A.chip("Update")}</td></tr>`).join("")}</tbody></table></div>
+    <div class="scroll" style="max-height:340px"><table class="lines"><thead><tr><th>Row</th><th>Record</th><th>Result</th></tr></thead><tbody>${list.map(x => `<tr><td>${A.esc(x.row)}</td><td>${A.esc(x.label)}</td><td>${x.errors.length ? `<span style="color:var(--bad)">${x.errors.map(A.esc).join("<br>")}</span>` : x.isNew ? A.chip("New") : A.chip("Update")}${!x.errors.length && x.warn && x.warn.length ? `<br><span style="color:var(--warn)">${x.warn.map(A.esc).join("<br>")}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>
     ${items.length > 300 ? `<p class="note">Showing the first 300.</p>` : ""}`;
   const b = A.$("#sv"); b.disabled = !ok; b.textContent = ok ? `Import ${ok}` : "Import";
 }

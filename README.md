@@ -55,12 +55,14 @@ Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, chan
 
 ## Excel bulk upload
 
-Parts Master, Customers & vendors, Employees, Bills of materials, Purchase orders and Customer orders each have **⬇ Excel** (the records on screen, in the upload format) and **⬆ Excel upload**. The upload reads .xlsx, .xls or .csv, checks every row and shows a preview (new / update / errors with row numbers); only rows without errors are saved, in one request to `/api/bulk`.
+Parts Master, Customers & vendors, Employees, Bills of materials, Purchase orders, Customer orders, Incoming (purchase and import invoices) and Sales invoices each have **⬇ Excel** (the records on screen, in the upload format) and **⬆ Excel upload**. The upload reads .xlsx, .xls or .csv, checks every row and shows a preview (new / update / errors with row numbers); only rows without errors are saved, in one request to `/api/bulk`.
 
 - Parts match on part code, parties on GSTIN (or name), employees on employee code: matching rows update, others are added. A column left out of the sheet keeps the saved value.
 - BOM rows are one component each; rows with the same item and version make one BOM, replacing a saved BOM of that item and version.
 - Order rows are one line each; rows with the same number make one order. A blank number takes the next number. Numbers already in the app are rejected.
-- Sales invoices, goods receipts and the books are not bulk-uploaded, because each one posts stock, GST and accounting entries and needs its own checks.
+- Purchase invoices (Incoming): one row per item; rows with the same vendor and vendor invoice no. make one invoice. A vendor invoice already in Incoming is rejected. Stock goes to Receive into.
+- Sales invoices: one row per item, grouped by invoice number (or customer + date + PO ref. when blank). Saved without an IRN unless an IRN made elsewhere is entered; generate IRNs in E-Invoice & E-Way Bill. Low stock shows as a warning, not an error. The server only lets bulk upload add new invoices, never overwrite one.
+- The books (bills, receipts, payments, journals) are not bulk-uploaded.
 
 Code: `public/bulk.js` (column specs, checks, preview, and a small .xlsx writer for downloads).
 

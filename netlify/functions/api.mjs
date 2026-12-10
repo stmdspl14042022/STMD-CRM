@@ -158,8 +158,16 @@ async function route(req) {
       }
       case "bulk": { // many documents in one write, e.g. bank statement lines
         const { col, docs } = body; if (!COLS.includes(col) || !Array.isArray(docs) || docs.length > 5000) return json({ error: "Bad request" }, 400);
-        if (!can(col, "w") || col === "inv" || col === "expenses") return json({ error: "Not allowed" }, 403);
-        const saved = await mutate(col, v => docs.filter(d => d && typeof d === "object").map(d => { if (!d.id) d.id = crypto.randomUUID(); d.upd = now(); d.updBy = me.username; v[d.id] = d; return d; }));
+        if (!can(col, "w") || col === "expenses") return json({ error: "Not allowed" }, 403);
+        const NUMBERED = ["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "prod", "xfer", "smt"];
+        const saved = await mutate(col, v => {
+          const list = docs.filter(d => d && typeof d === "object"), nos = new Set();
+          for (const d of list) {
+            if (col === "inv" && d.id && v[d.id]) throw new Error("Bulk upload can only add new invoices"); // never overwrite an invoice (it may carry an IRN)
+            if (NUMBERED.includes(col) && d.no) { const k = String(d.no).toUpperCase(); if (nos.has(k) || Object.values(v).some(x => String(x.no).toUpperCase() === k && x.id !== d.id)) throw new Error("Number already used: " + d.no); nos.add(k); }
+          }
+          return list.map(d => { if (!d.id) d.id = crypto.randomUUID(); if (col === "inv" && !d.irnManual) { delete d.irn; delete d.ack; delete d.ackDt; delete d.signedQr; } d.upd = now(); d.updBy = me.username; v[d.id] = d; return d; });
+        });
         return json({ docs: saved });
       }
       case "delete": {
