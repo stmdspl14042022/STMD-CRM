@@ -53,6 +53,17 @@ The app starts in **test mode**. IRNs are simulated and marked "Test", and invoi
 
 Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, change `GSP_BASE_URL` to production.
 
+## Excel bulk upload
+
+Parts Master, Customers & vendors, Employees, Bills of materials, Purchase orders and Customer orders each have **⬇ Excel** (the records on screen, in the upload format) and **⬆ Excel upload**. The upload reads .xlsx, .xls or .csv, checks every row and shows a preview (new / update / errors with row numbers); only rows without errors are saved, in one request to `/api/bulk`.
+
+- Parts match on part code, parties on GSTIN (or name), employees on employee code: matching rows update, others are added. A column left out of the sheet keeps the saved value.
+- BOM rows are one component each; rows with the same item and version make one BOM, replacing a saved BOM of that item and version.
+- Order rows are one line each; rows with the same number make one order. A blank number takes the next number. Numbers already in the app are rejected.
+- Sales invoices, goods receipts and the books are not bulk-uploaded, because each one posts stock, GST and accounting entries and needs its own checks.
+
+Code: `public/bulk.js` (column specs, checks, preview, and a small .xlsx writer for downloads).
+
 ## Type-ahead search in every picker
 
 Every customer/vendor, part, component, BOM, ledger, order and state drop-down (and any other list with 8+ entries) is a type-ahead box: type any letters of the code, name or GSTIN and matching entries are suggested at once. Use ↑/↓ and Enter, or click. This lives in `public/combo.js`, loaded from `index.html`; add `data-nocombo` to a `<select>` to keep it as a plain drop-down.

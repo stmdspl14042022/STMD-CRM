@@ -178,7 +178,7 @@ const chip=s=>`<span class="chip ${{Open:"v",Pending:"v",Partial:"warn",Received
 function render(){view=(location.hash.slice(1)||"dash");const ok=VIEWS.filter(allowed);if(!ok.some(v=>v.k===view))view=(ok[0]||{}).k;nav();
   const m=$("#main");if(!view||!R[view]){m.innerHTML='<div class="empty">Loading…</div>';return}m.innerHTML=R[view]();
   requestAnimationFrame(fitKpis);m.querySelectorAll("[data-new]").forEach(b=>{if(!canW(b.dataset.new))b.remove()});if(!["admin","accounts"].includes(ME.role))m.querySelectorAll("[data-act=co]").forEach(b=>b.remove());
-  const qi=$("#q");if(qi){qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}}}
+  if(APP.afterRender)APP.afterRender(view,m);const qi=$("#q");if(qi){qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}}}
 const emptyRow=(cols,msg)=>`<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
 
 /* ---------- views ---------- */
@@ -408,7 +408,7 @@ Object.assign(APP,{inrK,fitKpis,qtyAt,balances,LOCS,moves,smtStatus,rmaStatus,st
 APP.fns.pw=()=>{open("Change password",`<form id="f" class="form">${F("old","Current password","","password",'required autocomplete="current-password"')}${F("new","New password (8+ characters)","","password",'required minlength="8" autocomplete="new-password"')}</form><div class="err" id="er"></div>`,`<button class="btn" data-x>Cancel</button><button class="btn pri" id="sv">Change</button>`);
   $("#sv").onclick=async()=>{if(!$("#f").reportValidity())return;try{await api("password",form());close();toast("Password changed")}catch(e){$("#er").textContent=e.message}}};
 render();
-Promise.all(["books","bank","cheques","returns","expense","payroll","production","inventory","dashboard","admin"].map(m=>import("./"+m+".js").then(x=>x.init(APP)).catch(e=>console.error(m,e)))).then(()=>{if(TOKEN)load().catch(e=>{if(e.message!=="Please sign in")toast(e.message)});else showLogin()});
+Promise.all(["books","bank","cheques","returns","bulk","expense","payroll","production","inventory","dashboard","admin"].map(m=>import("./"+m+".js").then(x=>x.init(APP)).catch(e=>console.error(m,e)))).then(()=>{if(TOKEN)load().catch(e=>{if(e.message!=="Please sign in")toast(e.message)});else showLogin()});
 setInterval(()=>{if(TOKEN&&!busy&&!dlg.open&&document.visibilityState==="visible")load().catch(()=>{})},30000);
 }
 </script>
