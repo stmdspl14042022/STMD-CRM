@@ -53,6 +53,10 @@ The app starts in **test mode**. IRNs are simulated and marked "Test", and invoi
 
 Test against the GSP **sandbox** first. Once a sandbox invoice gets an IRN, change `GSP_BASE_URL` to production.
 
+## Type-ahead search in every picker
+
+Every customer/vendor, part, component, BOM, ledger, order and state drop-down (and any other list with 8+ entries) is a type-ahead box: type any letters of the code, name or GSTIN and matching entries are suggested at once. Use ↑/↓ and Enter, or click. This lives in `public/combo.js`, loaded from `index.html`; add `data-nocombo` to a `<select>` to keep it as a plain drop-down.
+
 ## Screens at a glance
 
 - **Purchase Orders:** tabs for *Pending orders* and *Completed orders* (fully received or cancelled).
