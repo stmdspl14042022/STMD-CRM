@@ -15,7 +15,7 @@ const catName = id => (cats().find(a => a.id === id) || {}).name || id;
 const chipS = s => `<span class="chip ${{ Submitted: "v", Approved: "warn", Reimbursed: "ok", Rejected: "bad" }[s] || ""}">${A.esc(s)}</span>`;
 
 function viewClaims() {
-  const me = A.me(), appr = me.approve, list = A.S.expenses.filter(e => (appr ? e.status === tab : true) && A.match(e.no, e.byName, e.desc, e.vendor, catName(e.cat))).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
+  const me = A.me(), appr = me.approve, list = A.S.expenses.filter(A.inFY).filter(e => (appr ? e.status === tab : true) && A.match(e.no, e.byName, e.desc, e.vendor, catName(e.cat))).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   const counts = s => A.S.expenses.filter(e => e.status === s).length;
   const owed = {}; A.S.expenses.filter(e => e.status === "Approved").forEach(e => { const o = owed[e.by] ||= { name: e.byName || e.by, amt: 0, n: 0 }; o.amt += +e.amount; o.n++; });
   return A.head(appr ? "Expense claims" : "My expense claims", appr ? "Approve staff claims, then reimburse them from bank or cash. Approved claims post to the books." : "Add a claim with a photo of the bill. Accounts will approve and reimburse it.",

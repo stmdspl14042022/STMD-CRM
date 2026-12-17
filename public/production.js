@@ -52,7 +52,7 @@ function bomForm(b) {
 
 /* ---------------- production orders ---------------- */
 function viewProd() {
-  const rows = A.S.prod.filter(m => A.match(m.no, A.P(m.fg).code, A.P(m.fg).cat, m.status)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
+  const rows = A.S.prod.filter(A.inFY).filter(m => A.match(m.no, A.P(m.fg).code, A.P(m.fg).cat, m.status)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   const mon = A.today().slice(0, 7), made = A.S.prod.filter(m => m.status === "Completed" && (m.doneDate || "").startsWith(mon));
   const byCat = {}, rejCat = {}; made.forEach(m => { const c = A.P(m.fg).cat || "Other"; byCat[c] = (byCat[c] || 0) + (+m.made || 0); rejCat[c] = (rejCat[c] || 0) + (+m.rejected || 0); });
   return A.head("Production orders", "Assembly of decoders, drivers, modules and chargers. Completing an order uses patch boards and parts from the production store, adds the good units to the main store and keeps rejected units separate in the Rejected store.", A.search("Search order, product…") + `<button class="btn pri" data-new="prod" data-fn="mo">New production order</button>`) +

@@ -37,7 +37,7 @@ function view() {
   const t = A.today(), mon = t.slice(0, 7), week = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   const rin = all("receipts"), rout = all("payments"), rows0 = tab === "in" ? rin : rout;
   const rows = rows0.filter(c => filt === "all" || (filt === "open" ? isOpen(c) : filt === "pdc" ? c.chqDate > t && isOpen(c) : c.st === filt))
-    .filter(c => A.match(c.d.ref, c.party, c.d.no, c.d.chqBank, c.st)).sort((a, b) => b.chqDate.localeCompare(a.chqDate) || String(b.d.no).localeCompare(String(a.d.no)));
+    .filter(c => A.inFYd(c.chqDate)).filter(c => A.match(c.d.ref, c.party, c.d.no, c.d.chqBank, c.st)).sort((a, b) => b.chqDate.localeCompare(a.chqDate) || String(b.d.no).localeCompare(String(a.d.no)));
   const hand = rin.filter(c => c.st === "In hand"), dep = rin.filter(c => c.st === "Deposited"), iss = rout.filter(c => c.st === "Issued");
   const bounced = [...rin, ...rout].filter(c => CHQ_BAD.includes(c.st) && (c.d.chqBounce || c.d.date || "").startsWith(mon)), pdc = rin.filter(c => isOpen(c) && c.chqDate > t && c.chqDate <= week);
   const kpi = (l, list, sub) => `<div class="kpi"><span>${l}</span><b>₹${A.inr(sum(list))}</b><small>${list.length} cheque${list.length === 1 ? "" : "s"}${sub ? " · " + sub : ""}</small></div>`;

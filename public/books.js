@@ -85,7 +85,7 @@ const canPL = () => ["admin", "accounts"].includes(A.me().role);
 
 /* ---------------- purchase bills ---------------- */
 function viewBills() {
-  const os = outstanding(A.S, A.CTX), rows = os.bills.filter(x => A.match(x.doc.no, x.doc.billNo, A.PT(x.doc.party).name)).sort((a, b) => (b.doc.date + b.doc.no).localeCompare(a.doc.date + a.doc.no));
+  const os = outstanding(A.S, A.CTX), rows = os.bills.filter(x => A.inFY(x.doc)).filter(x => A.match(x.doc.no, x.doc.billNo, A.PT(x.doc.party).name)).sort((a, b) => (b.doc.date + b.doc.no).localeCompare(a.doc.date + a.doc.no));
   const unbilled = A.S.grn.filter(g => !A.S.bills.some(b => b.grn === g.id && A.live(b)));
   return A.head("Purchase bills", "Vendor invoices. Domestic bills claim GST input; import bills record customs duty and IGST paid at customs.", A.search("Search bill, vendor…") + `<button class="btn pri" data-new="bills" data-fn="bill">New bill</button>`) +
     (unbilled.length ? `<p class="note">${unbilled.length} goods receipt(s) not billed yet: ${unbilled.slice(0, 6).map(g => A.esc(g.no)).join(", ")}${unbilled.length > 6 ? "…" : ""}</p>` : "") +
@@ -132,7 +132,7 @@ function billForm(b) {
 
 /* ---------------- money in ---------------- */
 function viewIn() {
-  const rows = A.S.receipts.filter(r => A.match(r.no, A.PT(r.party).name, r.ref)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
+  const rows = A.S.receipts.filter(A.inFY).filter(r => A.match(r.no, A.PT(r.party).name, r.ref)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   return A.head("Money in", "Payments received from customers, matched against their invoices.", A.search("Search customer, reference…") + `<button class="btn pri" data-new="receipts" data-fn="rcpt">Record money in</button>`) +
     `<div class="sheet scroll"><table class="stack"><thead><tr><th>Receipt</th><th>Date</th><th>Customer</th><th>Into</th><th>Against</th><th class="num">Amount ₹</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${A.esc(r.no)}</b><span class="sub">${A.esc(r.mode || "")} ${A.esc(r.ref || "")}</span></td><td>${A.dmy(r.date)}</td><td>${A.esc(A.PT(r.party).name)}</td><td>${A.esc(aName(r.acct))}</td><td>${(r.alloc || []).map(a => A.esc((A.S.inv.find(i => i.id === a.id) || {}).no || "?")).join(", ") || "On account"}</td><td class="num">${A.inr(r.amount)}${+r.tds ? `<span class="sub">+ TDS ${A.inr(r.tds)}</span>` : ""}</td><td class="num"><button class="btn sm" data-fn="rcpt" data-arg="${A.esc(r.id)}">Open</button></td></tr>`).join("") || A.emptyRow(7, "No receipts recorded yet.")}</tbody></table></div>`;
 }
@@ -165,7 +165,7 @@ export function receiptForm(r, preset) {
 
 /* ---------------- money out ---------------- */
 function viewOut() {
-  const rows = A.S.payments.filter(p => A.match(p.no, A.PT(p.party).name, aName(p.to), p.ref, p.payee)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
+  const rows = A.S.payments.filter(A.inFY).filter(p => A.match(p.no, A.PT(p.party).name, aName(p.to), p.ref, p.payee)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   return A.head("Money out", "Vendor payments, expenses paid from bank or cash, salary and tax payments, and transfers.", A.search("Search payee, ledger…") + `<button class="btn pri" data-new="payments" data-fn="pay">Record money out</button>`) +
     `<div class="sheet scroll"><table class="stack"><thead><tr><th>Voucher</th><th>Date</th><th>Paid to</th><th>For</th><th>From</th><th class="num">Amount ₹</th><th></th></tr></thead><tbody>${rows.map(p => `<tr><td><b>${A.esc(p.no)}</b><span class="sub">${A.esc(p.mode || "")} ${A.esc(p.ref || "")}</span></td><td>${A.dmy(p.date)}</td><td>${A.esc(p.kind === "vendor" ? A.PT(p.party).name : p.payee || aName(p.to))}</td><td>${p.kind === "vendor" ? (p.alloc || []).map(a => A.esc(((A.S.bills.find(b => b.id === a.id) || {}).billNo) || "?")).join(", ") || "On account" : A.esc(aName(p.to))}</td><td>${A.esc(aName(p.acct))}</td><td class="num">${A.inr(p.kind === "vendor" ? p.amount : payCalc(p).gross - (+p.tds || 0))}</td><td class="num"><button class="btn sm" data-fn="pay" data-arg="${A.esc(p.id)}">Open</button></td></tr>`).join("") || A.emptyRow(7, "No payments recorded yet.")}</tbody></table></div>`;
 }
@@ -196,7 +196,7 @@ export function paymentForm(p, preset) {
 
 /* ---------------- journals ---------------- */
 function viewJournals() {
-  const rows = A.S.journals.filter(j => A.match(j.no, j.notes, (j.lines || []).map(l => aName(l.acct)).join(" "))).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
+  const rows = A.S.journals.filter(A.inFY).filter(j => A.match(j.no, j.notes, (j.lines || []).map(l => aName(l.acct)).join(" "))).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   return A.head("Journals", "Adjustments such as depreciation, provisions, corrections and contra entries.", A.search("Search…") + `<button class="btn pri" data-new="journals" data-fn="jv">New journal</button>`) +
     `<div class="sheet scroll"><table class="stack"><thead><tr><th>Voucher</th><th>Date</th><th>Entries</th><th class="num">Amount ₹</th><th></th></tr></thead><tbody>${rows.map(j => `<tr><td><b>${A.esc(j.no)}</b><span class="sub">${A.esc(j.notes || "")}</span></td><td>${A.dmy(j.date)}</td><td>${(j.lines || []).map(l => `${+l.dr ? "Dr" : "Cr"} ${A.esc(aName(l.acct))}${l.party ? " · " + A.esc(A.PT(l.party).name) : ""}`).join("<br>")}</td><td class="num">${A.inr((j.lines || []).reduce((a, l) => a + (+l.dr || 0), 0))}</td><td class="num"><button class="btn sm" data-fn="jv" data-arg="${A.esc(j.id)}">Open</button></td></tr>`).join("") || A.emptyRow(5, "No journals yet.")}</tbody></table></div>`;
 }

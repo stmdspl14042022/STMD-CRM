@@ -31,7 +31,7 @@ const n = v => v ? A.qty(v) : "–";
 function view() {
   const t = A.today(), mon = t.slice(0, 7), all = A.S.rma.filter(r => r.status !== "Cancelled"), open = all.filter(r => !st(r).closed);
   const rows = A.S.rma.filter(r => filt === "all" || (filt === "open" ? status(r) === "Open" : status(r) === "Closed"))
-    .filter(r => A.match(r.no, A.PT(r.party).name, A.P(r.fg).code, r.custRef)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
+    .filter(A.inFY).filter(r => A.match(r.no, A.PT(r.party).name, A.P(r.fg).code, r.custRef)).sort((a, b) => (b.date + b.no).localeCompare(a.date + a.no));
   const sumS = (list, k) => list.reduce((a, r) => a + Math.max(0, st(r)[k]), 0);
   const monEv = type => all.reduce((a, r) => a + (r.outs || []).filter(o => o.type === type && (o.date || "").startsWith(mon)).reduce((b, o) => b + (+o.qty || 0), 0), 0);
   const monIssue = all.reduce((a, r) => a + (r.issues || []).filter(i => (i.date || "").startsWith(mon)).reduce((b, i) => b + (i.lines || []).reduce((c, l) => c + l.q * (+A.P(l.p).buy || 0), 0), 0), 0);
