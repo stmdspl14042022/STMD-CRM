@@ -159,14 +159,16 @@ const groupBy = (rows, key) => { const g = new Map(); for (const r of rows) { co
 const docLines = (rs, e, rateOf) => { const lines = []; for (const r of rs) { const p = partBy(r.p), q = toNum(r.q);
   if (!p) e.push(`Row ${r._row}: part ${str(r.p) || "(empty)"} is not in Parts Master`); if (!(q > 0)) e.push(`Row ${r._row}: qty must be more than 0`);
   const rate = r.r == null || r.r === "" ? rateOf(p) : toNum(r.r); if (p && !(rate >= 0)) e.push(`Row ${r._row}: rate is not a number`);
-  if (p && q > 0) lines.push({ p: p.id, q, r: rate || 0 }); } return lines; };
+  if (p && q > 0) lines.push({ p: p.id, q, r: rate || 0, ...(str(r.u) && toNum(r.u) >= 0 ? { u: toNum(r.u) } : {}) }); } return lines; };
 
 const PURCHASE = {
   col: "grn", title: "Purchase invoices", file: "STMD_purchase_invoices", grouped: true,
   cols: [["kind", "Invoice type", 1, "Purchase (domestic) or Import"], ["ref", "Vendor invoice no.", 1, "Same number + vendor on several rows = one invoice"], ["date", "Invoice date", 1, "DD-MM-YYYY", "date"],
     ["party", "Vendor", 1, "Name or GSTIN, as in Customers & vendors"], ["po", "Against PO number"], ["loc", "Receive into", 0, "MAIN or PROD (blank = MAIN)"], ["no", "Goods receipt number", 0, "Blank = next number"],
-    ["p", "Part code", 1], ["q", "Qty", 1], ["r", "Rate ₹", 1, "Before GST; for imports the landed rate in ₹"], ["notes", "Notes"]],
-  rows: () => S().grn.flatMap(d => d.lines.map(l => ({ kind: d.kind || "Purchase", ref: d.ref, date: d.date, party: A.PT(d.party).name, po: d.po ? (S().po.find(x => x.id === d.po) || {}).no : "", loc: d.loc || "MAIN", no: d.no, p: A.P(l.p).code, q: l.q, r: l.r, notes: d.notes }))),
+    ["boe", "BOE number", 0, "Imports only"], ["boeDt", "BOE date", 0, "DD-MM-YYYY", "date"], ["ewb", "E-way bill number"], ["ewbDt", "E-way bill date", 0, "DD-MM-YYYY", "date"],
+    ["cur", "Currency", 0, "Imports: USD, EUR, CNY… (blank = USD)"], ["fx", "Exchange rate ₹", 0, "Imports: ₹ per 1 unit of the currency"],
+    ["p", "Part code", 1], ["q", "Qty", 1], ["u", "Rate in currency", 0, "Imports: rate in USD etc.; Rate ₹ is worked out from the exchange rate if blank"], ["r", "Rate ₹", 0, "Before GST; for imports the landed rate in ₹"], ["notes", "Notes"]],
+  rows: () => S().grn.flatMap(d => d.lines.map(l => ({ kind: d.kind || "Purchase", ref: d.ref, date: d.date, party: A.PT(d.party).name, po: d.po ? (S().po.find(x => x.id === d.po) || {}).no : "", loc: d.loc || "MAIN", no: d.no, boe: d.boe, boeDt: d.boeDt, ewb: d.ewb, ewbDt: d.ewbDt, cur: d.kind === "Import" ? d.cur : "", fx: d.kind === "Import" ? d.fx : "", p: A.P(l.p).code, q: l.q, u: l.u, r: l.r, notes: d.notes }))),
   build(rows) {
     const num = numberer("grn", "GRN"), out = [], seenNo = new Set();
     for (const [, rs] of groupBy(rows, r => up(r.party) + "|" + up(r.ref) + "|" + (up(r.ref) ? "" : r._row))) {
@@ -180,9 +182,12 @@ const PURCHASE = {
       const loc = up(h.loc) || (po?.loc) || "MAIN"; if (!["MAIN", "PROD"].includes(loc)) e.push("Receive into must be MAIN or PROD");
       let no = str(h.no); if (no && (S().grn.some(x => up(x.no) === up(no)) || seenNo.has(up(no)))) e.push("Goods receipt number " + no + " is already used");
       if (!no && date && !e.length) no = num(date); seenNo.add(up(no));
+      const imp = kind === "Import", cur = imp ? (up(h.cur) || "USD") : "INR", fx = imp ? toNum(h.fx) : 0;
+      if (imp && str(h.fx) && !(fx > 0)) e.push("Exchange rate is not a number");
+      for (const r of rs) if (str(r.u)) { if (!imp) w.push(`Row ${r._row}: rate in currency is only used for imports`); else if (!(toNum(r.u) >= 0)) e.push(`Row ${r._row}: rate in currency is not a number`); else if (r.r == null || r.r === "") { if (fx > 0) r.r = Math.round(toNum(r.u) * fx * 1e4) / 1e4; else e.push(`Row ${r._row}: give Rate ₹ or an exchange rate`); } }
       const lines = docLines(rs, e, p => +p.buy || 0);
       if (po) for (const l of lines) if (!po.lines.some(x => x.p === l.p)) w.push(A.P(l.p).code + " is not on PO " + po.no);
-      const doc = { no, date, party: party?.id, ref: str(h.ref), po: po?.id || "", loc, kind, notes: str(h.notes), lines };
+      const doc = { no, date, party: party?.id, ref: str(h.ref), po: po?.id || "", loc, kind, notes: str(h.notes), lines, boe: imp ? str(h.boe) : "", boeDt: imp ? (toISO(h.boeDt) || "") : "", ewb: str(h.ewb), ewbDt: toISO(h.ewbDt) || "", cur, fx: fx || "" };
       const val = lines.reduce((a, l) => a + l.q * l.r, 0);
       out.push({ row: rs.map(r => r._row).join(", "), label: `${kind} · ${str(h.ref)} · ${party?.name || str(h.party)} · ${lines.length} items · ₹${A.inr(val)}`, isNew: true, errors: e, warn: w, doc });
     }
