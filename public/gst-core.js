@@ -20,9 +20,14 @@ export function calc(d, ctx, partyId) {
     if (intra) { c = n2(tx * g / 200); s = c } else i = n2(tx * g / 100);
     ass += tx; cg += c; sg += s; ig += i; return { ...l, part: p, g, tx, c, s, i, tot: n2(tx + c + s + i) };
   });
+  // Freight charged on the invoice: taxed at the highest GST rate of the goods (18% if none)
+  const ftx = n2(d.freight), fg = ftx ? (lines.length ? Math.max(...lines.map(l => l.g)) : 18) : 0;
+  const fc = ftx && intra ? n2(ftx * fg / 200) : 0, fi = ftx && !intra ? n2(ftx * fg / 100) : 0;
+  const freight = { tx: ftx, g: fg, c: fc, s: fc, i: fi, tot: n2(ftx + fc + fc + fi) };
+  const goods = n2(ass); ass += ftx; cg += fc; sg += fc; ig += fi;
   ass = n2(ass); cg = n2(cg); sg = n2(sg); ig = n2(ig);
   const raw = n2(ass + cg + sg + ig), total = Math.round(raw);
-  return { lines, ass, cg, sg, ig, raw, total, round: n2(total - raw), intra, pt };
+  return { lines, goods, freight, ass, cg, sg, ig, raw, total, round: n2(total - raw), intra, pt };
 }
 
 export function words(n) {
@@ -56,7 +61,7 @@ export function einvPayload(d, ctx) {
     DocDtls: { Typ: "INV", No: d.no, Dt: dmy(d.date) },
     SellerDtls: { Gstin: CO.gstin, LglNm: CO.name, TrdNm: CO.name, Addr1: CO.a1, Addr2: CO.a2, Loc: CO.loc, Pin: CO.pin, Stcd: CO.st },
     BuyerDtls: { Gstin: b.gstin, LglNm: b.name, Pos: b.st, Addr1: b.a1, ...(b.a2 ? { Addr2: b.a2 } : {}), Loc: b.city, Pin: +b.pin, Stcd: b.st },
-    ItemList: c.lines.map((l, i) => ({ SlNo: String(i + 1), PrdDesc: ((l.part.code || "") + " " + (l.part.desc || "")).trim().slice(0, 300), IsServc: "N", HsnCd: String(l.part.hsn), Qty: +l.q, Unit: l.part.uom || "NOS", UnitPrice: +(+l.r).toFixed(3), TotAmt: l.tx, Discount: 0, AssAmt: l.tx, GstRt: l.g, IgstAmt: l.i, CgstAmt: l.c, SgstAmt: l.s, CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0, OthChrg: 0, TotItemVal: l.tot })),
+    ItemList: c.lines.map((l, i) => ({ SlNo: String(i + 1), PrdDesc: ((l.part.code || "") + " " + (l.part.desc || "")).trim().slice(0, 300), IsServc: "N", HsnCd: String(l.part.hsn), Qty: +l.q, Unit: l.part.uom || "NOS", UnitPrice: +(+l.r).toFixed(3), TotAmt: l.tx, Discount: 0, AssAmt: l.tx, GstRt: l.g, IgstAmt: l.i, CgstAmt: l.c, SgstAmt: l.s, CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0, OthChrg: 0, TotItemVal: l.tot })).concat(c.freight.tx ? [{ SlNo: String(c.lines.length + 1), PrdDesc: "Freight charges", IsServc: "Y", HsnCd: "996511", Qty: 1, Unit: "OTH", UnitPrice: c.freight.tx, TotAmt: c.freight.tx, Discount: 0, AssAmt: c.freight.tx, GstRt: c.freight.g, IgstAmt: c.freight.i, CgstAmt: c.freight.c, SgstAmt: c.freight.s, CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0, OthChrg: 0, TotItemVal: c.freight.tot }] : []),
     ValDtls: { AssVal: c.ass, CgstVal: c.cg, SgstVal: c.sg, IgstVal: c.ig, CesVal: 0, StCesVal: 0, Discount: 0, OthChrg: 0, RndOffAmt: c.round, TotInvVal: c.total }
   };
   if (sh) o.ShipDtls = { Gstin: sh.gstin, LglNm: sh.name, Addr1: sh.a1, ...(sh.a2 ? { Addr2: sh.a2 } : {}), Loc: sh.city, Pin: +sh.pin, Stcd: sh.st };
@@ -73,7 +78,7 @@ export const ewbByIrnPayload = d => ({ Irn: d.irn, ...ewbDtls(d.tr || {}) });
 export function ewbBulk(d, ctx) {
   const c = calc(d, ctx), b = c.pt, t = d.tr || {}, sh = shipParty(d, ctx) || b;
   return { userGstin: CO.gstin, supplyType: "O", subSupplyType: 1, subSupplyDesc: "", docType: "INV", docNo: d.no, docDate: dmy(d.date), fromGstin: CO.gstin, fromTrdName: CO.name, fromAddr1: CO.a1, fromAddr2: CO.a2, fromPlace: CO.loc, fromPincode: CO.pin, fromStateCode: 9, actFromStateCode: 9,
-    toGstin: b.gstin || "URP", toTrdName: b.name, toAddr1: sh.a1, toAddr2: sh.a2 || "", toPlace: sh.city, toPincode: +sh.pin, toStateCode: +b.st, actToStateCode: +sh.st, transactionType: sh === b ? 1 : 2, otherValue: c.round, totalValue: c.ass, cgstValue: c.cg, sgstValue: c.sg, igstValue: c.ig, cessValue: 0, cessNonAdvolValue: 0, totInvValue: c.total,
+    toGstin: b.gstin || "URP", toTrdName: b.name, toAddr1: sh.a1, toAddr2: sh.a2 || "", toPlace: sh.city, toPincode: +sh.pin, toStateCode: +b.st, actToStateCode: +sh.st, transactionType: sh === b ? 1 : 2, otherValue: n2(c.round + c.freight.tot), totalValue: c.goods, cgstValue: n2(c.cg - c.freight.c), sgstValue: n2(c.sg - c.freight.s), igstValue: n2(c.ig - c.freight.i), cessValue: 0, cessNonAdvolValue: 0, totInvValue: c.total,
     transMode: +(t.mode || 1), transDistance: String(+t.dist || 0), transporterName: t.tname || "", transporterId: t.tid || "", transDocNo: t.lr || "", transDocDate: t.lrdt ? dmy(t.lrdt) : "", vehicleNo: t.veh || "", vehicleType: "R",
     itemList: c.lines.map((l, i) => ({ itemNo: i + 1, productName: l.part.code, productDesc: l.part.desc || "", hsnCode: +l.part.hsn, quantity: +l.q, qtyUnit: l.part.uom || "NOS", taxableAmount: l.tx, sgstRate: c.intra ? l.g / 2 : 0, cgstRate: c.intra ? l.g / 2 : 0, igstRate: c.intra ? 0 : l.g, cessRate: 0, cessNonadvol: 0 })) };
 }

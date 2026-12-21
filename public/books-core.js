@@ -74,7 +74,7 @@ export function postings(S, ctx) {
   };
   for (const d of S.inv || []) {
     if (!live(d) || d.date < from) continue; const c = calc(d, ctx);
-    add(d, "Sales", d.no, "inv", [["debtors", d.party, c.total], ["sales", null, -c.ass], ["out-cgst", null, -c.cg], ["out-sgst", null, -c.sg], ["out-igst", null, -c.ig], ["round-off", null, -c.round]], "Sales invoice " + d.no);
+    add(d, "Sales", d.no, "inv", [["debtors", d.party, c.total], ["sales", null, -c.goods], ["x-freight-outward", null, -c.freight.tx], ["out-cgst", null, -c.cg], ["out-sgst", null, -c.sg], ["out-igst", null, -c.ig], ["round-off", null, -c.round]], "Sales invoice " + d.no);
   }
   for (const b of S.bills || []) {
     if (!live(b) || b.date < from) continue; const c = billCalc(b, ctx);
@@ -211,6 +211,7 @@ export function gstSummary(S, ctx, from, to) {
     if (!live(d) || !inRange(d.date, from, to)) continue; const c = calc(d, ctx);
     b2b.push({ d, c }); out.tx += c.ass; out.c += c.cg; out.s += c.sg; out.i += c.ig;
     for (const l of c.lines) { const k = l.part.hsn + "|" + l.g; const h = hsn[k] ||= { hsn: l.part.hsn, desc: l.part.desc || "", uqc: l.part.uom || "NOS", rate: l.g, qty: 0, val: 0, tx: 0, c: 0, s: 0, i: 0 }; h.qty += +l.q; h.val += l.tot; h.tx += l.tx; h.c += l.c; h.s += l.s; h.i += l.i; }
+    if (c.freight.tx) { const f = c.freight, h = hsn["996511|" + f.g] ||= { hsn: "996511", desc: "Freight charges", uqc: "OTH", rate: f.g, qty: 0, val: 0, tx: 0, c: 0, s: 0, i: 0 }; h.qty += 1; h.val += f.tot; h.tx += f.tx; h.c += f.c; h.s += f.s; h.i += f.i; }
   }
   for (const b of S.bills || []) { if (!live(b) || !inRange(b.date, from, to)) continue; const c = billCalc(b, ctx); itc.c += c.cg; itc.s += c.sg; itc.i += c.ig; itc.import += c.cigst; }
   for (const p of S.payments || []) { if (!live(p) || p.kind === "vendor" || !inRange(p.date, from, to)) continue; const c = payCalc(p); itc.c += c.c; itc.s += c.s; itc.i += c.i; }

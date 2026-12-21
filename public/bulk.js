@@ -199,10 +199,10 @@ const SALES = {
   col: "inv", title: "Sales invoices", file: "STMD_sales_invoices", grouped: true,
   cols: [["no", "Invoice number", 0, "Blank = next number; same number on several rows = one invoice"], ["date", "Invoice date", 1, "DD-MM-YYYY", "date"], ["party", "Customer", 1, "Name or GSTIN, as in Customers & vendors"],
     ["ref", "Customer PO ref."], ["so", "Against customer order", 0, "Our order number, e.g. SO/26-27/0001"], ["payTerms", "Payment terms", 0, "Blank = customer's terms"], ["shipTo", "Ship to (if different)", 0, "Name or GSTIN"],
-    ["p", "Part code", 1], ["q", "Qty", 1], ["r", "Rate ₹", 1, "Before GST"], ["veh", "Vehicle number"], ["tname", "Transporter name"], ["tid", "Transporter GSTIN / ID"], ["dist", "Distance km", 0, "0 = from PIN codes"],
+    ["p", "Part code", 1], ["q", "Qty", 1], ["r", "Rate ₹", 1, "Before GST"], ["freight", "Freight ₹", 0, "Before GST, once per invoice (first row)"], ["veh", "Vehicle number"], ["tname", "Transporter name"], ["tid", "Transporter GSTIN / ID"], ["dist", "Distance km", 0, "0 = from PIN codes"],
     ["irn", "IRN (if already generated)", 0, "Only for e-invoices made outside the app"], ["ack", "Ack number"], ["ackDt", "Ack date"], ["ewb", "E-way bill number"], ["notes", "Notes"]],
   rows: () => S().inv.filter(d => d.status !== "Cancelled").flatMap(d => d.lines.map(l => ({ no: d.no, date: d.date, party: A.PT(d.party).name, ref: d.ref, so: d.so ? (S().so.find(x => x.id === d.so) || {}).no : "", payTerms: d.payTerms, shipTo: d.shipTo ? A.PT(d.shipTo).name : "",
-    p: A.P(l.p).code, q: l.q, r: l.r, veh: d.tr?.veh, tname: d.tr?.tname, tid: d.tr?.tid, dist: d.tr?.dist, irn: d.irn, ack: d.ack, ackDt: d.ackDt, ewb: d.ewb, notes: d.notes }))),
+    p: A.P(l.p).code, q: l.q, r: l.r, freight: l === d.lines[0] ? d.freight || "" : "", veh: d.tr?.veh, tname: d.tr?.tname, tid: d.tr?.tid, dist: d.tr?.dist, irn: d.irn, ack: d.ack, ackDt: d.ackDt, ewb: d.ewb, notes: d.notes }))),
   build(rows) {
     const num = numberer("inv", "ST"), out = [], use = {};
     for (const [, rs] of groupBy(rows, r => str(r.no) ? "N|" + up(r.no) : "A|" + up(r.party) + "|" + toISO(r.date) + "|" + up(r.ref))) {
@@ -219,7 +219,7 @@ const SALES = {
       for (const l of lines) { use[l.p] = (use[l.p] || 0) + l.q; if (use[l.p] > A.stockOf(l.p)) w.push(`Not enough stock for ${A.P(l.p).code} (${A.qty(A.stockOf(l.p))} free)`); }
       if (!no && date && !e.length) no = num(date);
       const veh = up(h.veh).replace(/\s/g, "");
-      const doc = { no, date, party: party?.id, so: so?.id || "", ref: str(h.ref), payTerms: str(h.payTerms) || party?.terms || "", shipTo: ship?.id || "", lines, notes: str(h.notes), status: "Active",
+      const doc = { no, date, party: party?.id, so: so?.id || "", ref: str(h.ref), payTerms: str(h.payTerms) || party?.terms || "", shipTo: ship?.id || "", lines, freight: rs.reduce((a, r) => a + (toNum(r.freight) || 0), 0), notes: str(h.notes), status: "Active",
         tr: { mode: "1", veh, dist: toNum(h.dist), tname: str(h.tname), tid: up(h.tid), lr: "", lrdt: "" } };
       if (irn) Object.assign(doc, { irn, ack: str(h.ack).replace(/\.0$/, ""), ackDt: str(h.ackDt), irnManual: true, irnTest: false });
       if (ewb) doc.ewb = ewb;
