@@ -1,6 +1,7 @@
 // Bank statements: weekly Excel/CSV upload, automatic matching with the books, and bank reconciliation (BRS).
 import { readSheet, detect, extract } from "./xlsx-lite.js";
-import { allAccounts, postings, ledger } from "./books-core.js";
+import { allAccounts, postings, ledger, outstanding } from "./books-core.js";
+import { makeMatcher, modeOf } from "./bank-match.js";
 import { receiptForm, paymentForm } from "./books.js";
 
 let A, acct = "", tab = "match";
@@ -10,7 +11,7 @@ export function init(app) {
   A.R.bank = view;
   Object.assign(A.fns, {
     btab: t => { tab = t; A.render(); }, bupload: () => upload(), baccept: id => accept(id), ballaccept: () => acceptAll(), brec: id => record(id),
-    bignore: id => setStatus(id, "Ignored"), bundo: id => setStatus(id, "Unmatched", true), bdelbatch: b => delBatch(b)
+    bignore: id => setStatus(id, "Ignored"), bundo: id => setStatus(id, "Unmatched", true), bdelbatch: b => delBatch(b), bauto: () => autoPost()
   });
   document.addEventListener("change", e => { if (e.target.id === "bacct") { acct = e.target.value; A.render(); } });
   const old = A.badges; A.badges = () => ({ ...(old ? old() : {}), bank: A.canR("bankst") ? A.S.bankst.filter(l => l.status === "Unmatched").length : 0 });
@@ -54,9 +55,10 @@ function view() {
   const amt = v => A.inr(v), cnt = n => n ? `<em class="cnt">${n}</em>` : "";
   const batches = [...new Set(lines.map(l => l.batch))].map(b => { const ls = lines.filter(l => l.batch === b); return { b, file: ls[0].file, at: ls[0].at, n: ls.length }; }).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 5);
   let body = "";
-  if (tab === "match") body = `${Object.keys(sug).length ? `<p class="note" style="margin-top:0">${Object.keys(sug).length} line(s) have a likely match in the books. <button class="btn sm pri" data-fn="ballaccept">Accept all suggested</button></p>` : ""}
+  const plan = tab === "match" ? autoPlan(lines, sug) : { items: [] };
+  if (tab === "match") body = `${plan.items.length ? `<p class="note" style="margin-top:0">${plan.items.length} line(s) not in the books name a party or ledger in the narration. <button class="btn sm pri" data-fn="bauto">Post them to the ledgers automatically</button></p>` : ""}${Object.keys(sug).length ? `<p class="note" style="margin-top:0">${Object.keys(sug).length} line(s) have a likely match in the books. <button class="btn sm pri" data-fn="ballaccept">Accept all suggested</button></p>` : ""}
     <table class="stack"><thead><tr><th>Date</th><th>Narration</th><th class="num">Withdrawal</th><th class="num">Deposit</th><th>Match in books</th><th></th></tr></thead><tbody>${un.map(l => { const s = sug[l.id];
-      return `<tr><td>${A.dmy(l.date)}</td><td>${A.esc(l.desc)}${l.ref ? `<span class="sub">Ref ${A.esc(l.ref)}</span>` : ""}</td><td class="num">${l.wd ? amt(l.wd) : ""}</td><td class="num">${l.dep ? amt(l.dep) : ""}</td><td>${s ? `<b>${A.esc(s.vno)}</b> · ${A.esc(s.vt)}<span class="sub">${A.dmy(s.date)} · ${A.esc(s.party || s.nar)}</span>` : '<span class="chip warn">Not in books</span>'}</td>
+      return `<tr><td>${A.dmy(l.date)}</td><td>${A.esc(l.desc)}${l.ref ? `<span class="sub">Ref ${A.esc(l.ref)}</span>` : ""}</td><td class="num">${l.wd ? amt(l.wd) : ""}</td><td class="num">${l.dep ? amt(l.dep) : ""}</td><td>${s ? `<b>${A.esc(s.vno)}</b> · ${A.esc(s.vt)}<span class="sub">${A.dmy(s.date)} · ${A.esc(s.party || s.nar)}</span>` : plan.by[l.id] ? `<span class="chip">Auto: ${A.esc(plan.by[l.id].name)}</span><span class="sub">${plan.by[l.id].kind === "party" ? "Party ledger" : "Ledger"}</span>` : '<span class="chip warn">Not in books</span>'}</td>
         <td class="num" style="white-space:nowrap">${s ? `<button class="btn sm pri" data-fn="baccept" data-arg="${A.esc(l.id)}">Accept</button> ` : `<button class="btn sm pri" data-fn="brec" data-arg="${A.esc(l.id)}">${l.dep ? "Record receipt" : "Record payment"}</button> `}<button class="btn sm ghost" data-fn="bignore" data-arg="${A.esc(l.id)}">Ignore</button></td></tr>`; }).join("") || A.emptyRow(6, lines.length ? "Every line is matched." : "Upload this week’s statement to start.")}</tbody></table>`;
   if (tab === "done") body = `<table class="stack"><thead><tr><th>Date</th><th>Narration</th><th class="num">Withdrawal</th><th class="num">Deposit</th><th>Matched to</th><th></th></tr></thead><tbody>${done.slice(0, 300).map(l => `<tr><td>${A.dmy(l.date)}</td><td>${A.esc(l.desc)}</td><td class="num">${l.wd ? amt(l.wd) : ""}</td><td class="num">${l.dep ? amt(l.dep) : ""}</td><td>${l.status === "Ignored" ? A.chip("Ignored") : `<b>${A.esc(l.match.vno)}</b>`}</td><td class="num"><button class="btn sm ghost" data-fn="bundo" data-arg="${A.esc(l.id)}">Undo</button></td></tr>`).join("") || A.emptyRow(6, "Nothing matched yet.")}</tbody></table>`;
   if (tab === "books") body = `<p class="note" style="margin-top:0">Entries in the books for this bank that don’t appear in any uploaded statement yet — usually cheques not yet presented or deposits not yet credited.</p><table class="stack"><thead><tr><th>Date</th><th>Voucher</th><th>Party / narration</th><th class="num">Payment</th><th class="num">Receipt</th><th class="num">Days</th></tr></thead><tbody>${notInBank.sort((a, b) => a.date.localeCompare(b.date)).map(v => `<tr><td>${A.dmy(v.date)}</td><td><b>${A.esc(v.vno)}</b><span class="sub">${A.esc(v.vt)}</span></td><td>${A.esc(v.party || v.nar)}</td><td class="num">${v.amt < 0 ? amt(-v.amt) : ""}</td><td class="num">${v.amt > 0 ? amt(v.amt) : ""}</td><td class="num">${Math.round((Date.parse(asOn) - Date.parse(v.date)) / 864e5)}</td></tr>`).join("") || A.emptyRow(6, "Everything in the books is in the bank statement.")}</tbody></table>`;
@@ -96,7 +98,7 @@ function upload() {
   A.$("#sv").onclick = async () => { const ac = A.$("#f").acct.value, batch = Date.now().toString(36), at = new Date().toISOString();
     const docs = lines.filter(l => !l.dup).map((l, i) => ({ acct: ac, date: l.date, desc: l.desc, ref: l.ref, wd: l.wd, dep: l.dep, bal: l.bal, status: "Unmatched", batch, file: det.file, at, seq: i }));
     A.$("#sv").disabled = true; A.$("#sv").textContent = "Importing…";
-    try { const r = await A.api("bulk", { col: "bankst", docs }); r.docs.forEach(d => A.upsert("bankst", d)); acct = ac; tab = "match"; A.close(); A.render(); A.toast(`${docs.length} statement lines imported`); }
+    try { const r = await A.api("bulk", { col: "bankst", docs }); r.docs.forEach(d => A.upsert("bankst", d)); acct = ac; tab = "match"; A.close(); A.render(); A.toast(`${docs.length} statement lines imported`); autoPost(true); }
     catch (err) { A.$("#er").textContent = err.message; A.$("#sv").disabled = false; } };
 }
 
@@ -119,4 +121,49 @@ function record(id) {
   if (l.dep) receiptForm(null, { date: l.date, acct: l.acct, amount: l.dep, ref: l.ref, mode, party: guessParty(l.desc, "c"), notes: l.desc.slice(0, 200), after });
   else { const v = guessParty(l.desc, "v"); paymentForm(null, v ? { date: l.date, acct: l.acct, kind: "vendor", party: v, amount: l.wd, ref: l.ref, mode, notes: l.desc.slice(0, 200), after }
     : { date: l.date, acct: l.acct, kind: "account", to: guessLedger(l.desc), payee: l.desc.slice(0, 60), taxable: l.wd, gst: 0, ref: l.ref, mode, notes: l.desc.slice(0, 200), after }); }
+}
+
+/* ---- automatic posting: the party / ledger named in the narration gets the receipt or payment ---- */
+function matcher(bank) {
+  const L = allAccounts(A.S).filter(a => !["debtors", "creditors"].includes(a.id) && a.id !== bank);
+  return makeMatcher(A.S.parties.map(p => ({ id: p.id, name: p.name, type: p.type })), L);
+}
+function autoPlan(lines, sug) {
+  const m = matcher(acct), items = [], by = {}, review = [];
+  for (const l of lines.filter(l => l.status === "Unmatched" && !sug[l.id])) { const t = m(l.desc); if (t && !t.ambiguous) { items.push({ l, t }); by[l.id] = t; } else review.push(l); }
+  return { items, by, review };
+}
+function numberer() { const nx = {}; return (col, date) => { const n = A.nextNo(col, date), k = col + "|" + n.replace(/\d+$/, ""); if (nx[k] == null) nx[k] = +n.match(/(\d+)$/)[1]; else nx[k]++; return n.replace(/\d+$/, String(nx[k]).padStart(4, "0")); }; }
+function buildDocs(items) {
+  const no = numberer(), out = { receipts: [], payments: [], journals: [] }, links = [], os = outstanding(A.S, A.CTX), open = {};
+  for (const x of [...os.inv.map(i => ["inv", i]), ...os.bills.map(b => ["bill", b])]) { const [k, i] = x; if (i.due > 0.005) (open[k + i.doc.party] ||= []).push({ id: i.doc.id, date: i.doc.date, due: i.due }); }
+  Object.values(open).forEach(a => a.sort((p, q) => p.date.localeCompare(q.date)));
+  const alloc = (k, party, amt) => { const r = []; for (const o of open[k + party] || []) { if (amt < 0.005) break; const v = A.n2(Math.min(amt, o.due)); if (v > 0) { r.push({ id: o.id, amt: v }); o.due = A.n2(o.due - v); amt = A.n2(amt - v); } } return r; };
+  const id = () => crypto.randomUUID();
+  for (const { l, t } of [...items].sort((a, b) => a.l.date.localeCompare(b.l.date) || (a.l.seq ?? 0) - (b.l.seq ?? 0))) {
+    const base = { date: l.date, ref: l.ref || "", notes: l.desc.slice(0, 200), status: "Active", auto: "bank" }, amt = l.dep || l.wd;
+    let col, d;
+    if (t.kind === "party" && l.dep && t.type !== "Vendor") { col = "receipts"; d = { ...base, id: id(), no: no(col, l.date), party: t.id, acct: l.acct, amount: l.dep, tds: 0, mode: modeOf(l.desc), alloc: alloc("inv", t.id, l.dep) }; }
+    else if (t.kind === "party" && l.wd && t.type !== "Customer") { col = "payments"; d = { ...base, id: id(), no: no(col, l.date), kind: "vendor", party: t.id, acct: l.acct, amount: l.wd, tds: 0, mode: modeOf(l.desc), alloc: alloc("bill", t.id, l.wd) }; }
+    else if (t.kind === "ledger" && l.wd) { col = "payments"; d = { ...base, id: id(), no: no(col, l.date), kind: "account", to: t.id, payee: t.name, acct: l.acct, taxable: l.wd, gst: 0, intra: "yes", tds: 0, amount: l.wd, mode: modeOf(l.desc) }; }
+    else { // money in from a vendor, money out to a customer, or money in from a ledger (capital, loan, another bank…)
+      col = "journals"; const other = t.kind === "party" ? { acct: t.type === "Vendor" ? "creditors" : "debtors", party: t.id } : { acct: t.id, party: "" };
+      d = { ...base, id: id(), no: no(col, l.date), lines: l.dep ? [{ acct: l.acct, party: "", dr: amt, cr: 0 }, { ...other, dr: 0, cr: amt }] : [{ ...other, dr: amt, cr: 0 }, { acct: l.acct, party: "", dr: 0, cr: amt }] };
+    }
+    out[col].push(d); links.push({ ...l, status: "Matched", match: { key: col + ":" + d.id, src: col, id: d.id, vno: d.no, auto: true } });
+  }
+  return { out, links };
+}
+function autoPost(afterUpload) {
+  if (!banks().some(b => b.id === acct)) acct = (banks()[0] || {}).id;
+  const lines = A.S.bankst.filter(x => x.acct === acct && x.status !== "Deleted"), plan = autoPlan(lines, suggestAll(lines, vouchers()));
+  if (!plan.items.length) { if (!afterUpload) A.toast("No line names a party or ledger that is in the app"); return; }
+  const { out, links } = buildDocs(plan.items), np = plan.items.filter(i => i.t.kind === "party").length;
+  A.ask(`Post ${plan.items.length} bank line(s) automatically? ${np} go to the customer / vendor ledger named in the narration (receipts and payments are set against the oldest open invoices and bills) and ${plan.items.length - np} go to expense or other ledgers. This makes ${out.receipts.length} receipt(s), ${out.payments.length} payment(s) and ${out.journals.length} journal(s). ${plan.review.length} line(s) with no name found stay in “To match” for you to check.`, async () => {
+    try {
+      for (const col of ["receipts", "payments", "journals"]) for (let i = 0; i < out[col].length; i += 2000) { const r = await A.api("bulk", { col, docs: out[col].slice(i, i + 2000) }); r.docs.forEach(d => A.upsert(col, d)); }
+      for (let i = 0; i < links.length; i += 2000) { const r = await A.api("bulk", { col: "bankst", docs: links.slice(i, i + 2000) }); r.docs.forEach(d => A.upsert("bankst", d)); }
+      A.close(); A.render(); A.toast(`${links.length} lines posted to ledgers`);
+    } catch (err) { A.close(); A.render(); A.toast("Stopped: " + (err.message || err)); }
+  }, "Yes, post them");
 }
