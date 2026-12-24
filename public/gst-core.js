@@ -26,8 +26,27 @@ export function calc(d, ctx, partyId) {
   const freight = { tx: ftx, g: fg, c: fc, s: fc, i: fi, tot: n2(ftx + fc + fc + fi) };
   const goods = n2(ass); ass += ftx; cg += fc; sg += fc; ig += fi;
   ass = n2(ass); cg = n2(cg); sg = n2(sg); ig = n2(ig);
-  const raw = n2(ass + cg + sg + ig), total = Math.round(raw);
-  return { lines, goods, freight, ass, cg, sg, ig, raw, total, round: n2(total - raw), intra, pt };
+  // Manual discount (₹) taken off after GST: taxable value and GST stay as they are, only the invoice total comes down
+  const disc = Math.min(Math.max(0, n2(d.disc)), n2(ass + cg + sg + ig));
+  const raw = n2(ass + cg + sg + ig - disc), total = Math.round(raw);
+  return { lines, goods, freight, ass, cg, sg, ig, disc, raw, total, round: n2(total - raw), intra, pt };
+}
+
+/** Credit / debit note arithmetic. With item lines, GST follows each part's rate; without lines (rate difference,
+ *  discount) the note carries one taxable value at d.gst %. d.round, when set, is kept as given (e.g. from Tally). */
+export function noteCalc(d, ctx) {
+  const pt = ctx.party(d.party) || {}; const intra = (pt.st || "09") === "09"; const G = +(d.gst ?? 18);
+  let ass = 0, cg = 0, sg = 0, ig = 0;
+  const split = (tx, g) => intra ? { c: n2(tx * g / 200), s: n2(tx * g / 200), i: 0 } : { c: 0, s: 0, i: n2(tx * g / 100) };
+  const lines = (d.lines || []).filter(l => l.p).map(l => {
+    const p = ctx.part(l.p) || {}, g = +(p.gst ?? G), tx = n2(l.q * l.r), t = split(tx, g);
+    ass += tx; cg += t.c; sg += t.s; ig += t.i; return { ...l, part: p, g, tx, ...t, tot: n2(tx + t.c + t.s + t.i) };
+  });
+  if (!lines.length && +d.taxable) { const tx = n2(d.taxable), t = split(tx, G); ass += tx; cg += t.c; sg += t.s; ig += t.i; }
+  const goods = n2(ass), ftx = n2(d.freight), fg = lines.length ? Math.max(...lines.map(l => l.g)) : G, f = ftx ? split(ftx, fg) : { c: 0, s: 0, i: 0 };
+  ass = n2(ass + ftx); cg = n2(cg + f.c); sg = n2(sg + f.s); ig = n2(ig + f.i);
+  const raw = n2(ass + cg + sg + ig), round = d.round != null && d.round !== "" ? n2(d.round) : n2(Math.round(raw) - raw);
+  return { lines, goods, freight: ftx, ass, cg, sg, ig, raw, round, total: n2(raw + round), intra, pt, g: lines.length ? fg : G };
 }
 
 export function words(n) {
@@ -62,7 +81,7 @@ export function einvPayload(d, ctx) {
     SellerDtls: { Gstin: CO.gstin, LglNm: CO.name, TrdNm: CO.name, Addr1: CO.a1, Addr2: CO.a2, Loc: CO.loc, Pin: CO.pin, Stcd: CO.st },
     BuyerDtls: { Gstin: b.gstin, LglNm: b.name, Pos: b.st, Addr1: b.a1, ...(b.a2 ? { Addr2: b.a2 } : {}), Loc: b.city, Pin: +b.pin, Stcd: b.st },
     ItemList: c.lines.map((l, i) => ({ SlNo: String(i + 1), PrdDesc: ((l.part.code || "") + " " + (l.part.desc || "")).trim().slice(0, 300), IsServc: "N", HsnCd: String(l.part.hsn), Qty: +l.q, Unit: l.part.uom || "NOS", UnitPrice: +(+l.r).toFixed(3), TotAmt: l.tx, Discount: 0, AssAmt: l.tx, GstRt: l.g, IgstAmt: l.i, CgstAmt: l.c, SgstAmt: l.s, CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0, OthChrg: 0, TotItemVal: l.tot })).concat(c.freight.tx ? [{ SlNo: String(c.lines.length + 1), PrdDesc: "Freight charges", IsServc: "Y", HsnCd: "996511", Qty: 1, Unit: "OTH", UnitPrice: c.freight.tx, TotAmt: c.freight.tx, Discount: 0, AssAmt: c.freight.tx, GstRt: c.freight.g, IgstAmt: c.freight.i, CgstAmt: c.freight.c, SgstAmt: c.freight.s, CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0, OthChrg: 0, TotItemVal: c.freight.tot }] : []),
-    ValDtls: { AssVal: c.ass, CgstVal: c.cg, SgstVal: c.sg, IgstVal: c.ig, CesVal: 0, StCesVal: 0, Discount: 0, OthChrg: 0, RndOffAmt: c.round, TotInvVal: c.total }
+    ValDtls: { AssVal: c.ass, CgstVal: c.cg, SgstVal: c.sg, IgstVal: c.ig, CesVal: 0, StCesVal: 0, Discount: c.disc, OthChrg: 0, RndOffAmt: c.round, TotInvVal: c.total }
   };
   if (sh) o.ShipDtls = { Gstin: sh.gstin, LglNm: sh.name, Addr1: sh.a1, ...(sh.a2 ? { Addr2: sh.a2 } : {}), Loc: sh.city, Pin: +sh.pin, Stcd: sh.st };
   if (t.veh || t.tid) o.EwbDtls = ewbDtls(t);

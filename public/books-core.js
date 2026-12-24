@@ -1,6 +1,6 @@
 // Double-entry engine. Every voucher in the app is turned into balanced postings here;
 // all reports (ledgers, trial balance, P&L, balance sheet, outstanding, GST) are built from them.
-import { calc, n2 } from "./gst-core.js";
+import { calc, noteCalc, n2 } from "./gst-core.js";
 import { balances, qtyAt } from "./stock-core.js";
 
 /* Tally-style groups: [name, nature A/L/I/E, side for P&L: direct/indirect] */
@@ -27,7 +27,7 @@ export const SYSTEM = [
   ["pt-payable", "Professional tax payable", "Current Liabilities"], ["reimb-payable", "Expense reimbursements payable", "Current Liabilities"],
   ["salary-advance", "Salary advances to staff", "Loans & Advances (Asset)"]
 ].map(([id, name, group]) => ({ id, name, group, system: true }));
-export const DEFAULT_EXPENSES = ["Rent", "Electricity", "Telephone & internet", "Travelling", "Local conveyance", "Office expenses", "Bank charges", "Professional fees", "Repairs & maintenance", "Printing & stationery", "Staff welfare", "Courier & postage", "Freight outward", "Software & subscriptions", "Miscellaneous expenses"]
+export const DEFAULT_EXPENSES = ["Rent", "Electricity", "Telephone & internet", "Travelling", "Local conveyance", "Office expenses", "Bank charges", "Professional fees", "Repairs & maintenance", "Printing & stationery", "Staff welfare", "Courier & postage", "Freight outward", "Discount allowed", "Software & subscriptions", "Miscellaneous expenses"]
   .map(name => ({ id: "x-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, ""), name, group: "Indirect Expenses" }));
 
 /** All ledgers: system + default expense heads + user-created; user docs override names/openings */
@@ -74,7 +74,16 @@ export function postings(S, ctx) {
   };
   for (const d of S.inv || []) {
     if (!live(d) || d.date < from) continue; const c = calc(d, ctx);
-    add(d, "Sales", d.no, "inv", [["debtors", d.party, c.total], ["sales", null, -c.goods], ["x-freight-outward", null, -c.freight.tx], ["out-cgst", null, -c.cg], ["out-sgst", null, -c.sg], ["out-igst", null, -c.ig], ["round-off", null, -c.round]], "Sales invoice " + d.no);
+    add(d, "Sales", d.no, "inv", [["debtors", d.party, c.total], ["sales", null, -c.goods], ["x-freight-outward", null, -c.freight.tx], ["out-cgst", null, -c.cg], ["out-sgst", null, -c.sg], ["out-igst", null, -c.ig], ["x-discount-allowed", null, c.disc], ["round-off", null, -c.round]], "Sales invoice " + d.no);
+  }
+  // Credit note credits the party's account, debit note debits it. Sales side reverses (or adds to) sales and output GST;
+  // purchase side does the same to purchases and input GST.
+  for (const d of S.notes || []) {
+    if (!live(d) || d.date < from) continue; const c = noteCalc(d, ctx), k = d.type === "DN" ? 1 : -1, lbl = d.type === "DN" ? "Debit note" : "Credit note";
+    const rows = d.side === "purchase"
+      ? [["creditors", d.party, k * c.total], ["purchases", null, -k * c.goods], ["freight-in", null, -k * c.freight], ["in-cgst", null, -k * c.cg], ["in-sgst", null, -k * c.sg], ["in-igst", null, -k * c.ig], ["round-off", null, -k * c.round]]
+      : [["debtors", d.party, k * c.total], ["sales", null, -k * c.goods], ["x-freight-outward", null, -k * c.freight], ["out-cgst", null, -k * c.cg], ["out-sgst", null, -k * c.sg], ["out-igst", null, -k * c.ig], ["round-off", null, -k * c.round]];
+    add(d, lbl, d.no, "notes", rows, lbl + " " + d.no + (d.invNo ? " against " + d.invNo : "") + (d.reason ? " · " + d.reason : ""));
   }
   for (const b of S.bills || []) {
     if (!live(b) || b.date < from) continue; const c = billCalc(b, ctx);
@@ -213,10 +222,17 @@ export function gstSummary(S, ctx, from, to) {
     for (const l of c.lines) { const k = l.part.hsn + "|" + l.g; const h = hsn[k] ||= { hsn: l.part.hsn, desc: l.part.desc || "", uqc: l.part.uom || "NOS", rate: l.g, qty: 0, val: 0, tx: 0, c: 0, s: 0, i: 0 }; h.qty += +l.q; h.val += l.tot; h.tx += l.tx; h.c += l.c; h.s += l.s; h.i += l.i; }
     if (c.freight.tx) { const f = c.freight, h = hsn["996511|" + f.g] ||= { hsn: "996511", desc: "Freight charges", uqc: "OTH", rate: f.g, qty: 0, val: 0, tx: 0, c: 0, s: 0, i: 0 }; h.qty += 1; h.val += f.tot; h.tx += f.tx; h.c += f.c; h.s += f.s; h.i += f.i; }
   }
+  const cdn = []; // GSTR-1 credit/debit notes (sales side); purchase-side notes adjust ITC
+  for (const d of S.notes || []) {
+    if (!live(d) || !inRange(d.date, from, to)) continue; const c = noteCalc(d, ctx), k = d.type === "DN" ? 1 : -1;
+    if (d.side === "purchase") { itc.c -= k * c.cg; itc.s -= k * c.sg; itc.i -= k * c.ig; continue; }
+    cdn.push({ d, c }); out.tx += k * c.ass; out.c += k * c.cg; out.s += k * c.sg; out.i += k * c.ig;
+    for (const l of c.lines) { const h = hsn[l.part.hsn + "|" + l.g] ||= { hsn: l.part.hsn, desc: l.part.desc || "", uqc: l.part.uom || "NOS", rate: l.g, qty: 0, val: 0, tx: 0, c: 0, s: 0, i: 0 }; h.qty += k * l.q; h.val += k * l.tot; h.tx += k * l.tx; h.c += k * l.c; h.s += k * l.s; h.i += k * l.i; }
+  }
   for (const b of S.bills || []) { if (!live(b) || !inRange(b.date, from, to)) continue; const c = billCalc(b, ctx); itc.c += c.cg; itc.s += c.sg; itc.i += c.ig; itc.import += c.cigst; }
   for (const p of S.payments || []) { if (!live(p) || p.kind === "vendor" || !inRange(p.date, from, to)) continue; const c = payCalc(p); itc.c += c.c; itc.s += c.s; itc.i += c.i; }
   for (const e of S.expenses || []) { if (!["Approved", "Reimbursed"].includes(e.status) || !inRange(e.date, from, to)) continue; const c = claimCalc(e); itc.c += c.c; itc.s += c.s; itc.i += c.i; }
   for (const o of [out, itc]) for (const k in o) o[k] = n2(o[k]);
   const itcI = n2(itc.i + itc.import);
-  return { b2b, hsn: Object.values(hsn).map(h => { for (const k of ["val", "tx", "c", "s", "i"]) h[k] = n2(h[k]); return h; }), out, itc: { ...itc, iTotal: itcI }, net: { c: n2(out.c - itc.c), s: n2(out.s - itc.s), i: n2(out.i - itcI) } };
+  return { b2b, cdn, hsn: Object.values(hsn).map(h => { for (const k of ["val", "tx", "c", "s", "i"]) h[k] = n2(h[k]); return h; }), out, itc: { ...itc, iTotal: itcI }, net: { c: n2(out.c - itc.c), s: n2(out.s - itc.s), i: n2(out.i - itcI) } };
 }

@@ -28,6 +28,11 @@ export function moves(S) {
   for (const p of S.parts || []) { add("", p.id, "MAIN", p.opening, "open", p.id, "Opening", "Opening stock"); add("", p.id, "PROD", p.openProd, "open", p.id, "Opening", "Opening (production store)"); }
   for (const g of S.grn || []) for (const l of g.lines || []) add(g.date, l.p, g.loc || "MAIN", l.q, "grn", g.id, g.no, "Received");
   for (const v of S.inv || []) if (live(v)) for (const l of v.lines || []) add(v.date, l.p, "MAIN", -l.q, "inv", v.id, v.no, "Invoiced");
+  // credit note for goods a customer sent back → main store; debit note for goods returned to a vendor ← main store
+  for (const n of S.notes || []) if (live(n) && n.stock === "yes") for (const l of n.lines || []) {
+    if (n.side !== "purchase" && n.type !== "DN") add(n.date, l.p, "MAIN", l.q, "notes", n.id, n.no, "Returned by customer (credit note)");
+    if (n.side === "purchase" && n.type === "DN") add(n.date, l.p, "MAIN", -l.q, "notes", n.id, n.no, "Returned to vendor (debit note)");
+  }
   for (const x of S.xfer || []) if (live(x)) for (const l of x.lines || []) { add(x.date, l.p, x.from, -l.q, "xfer", x.id, x.no, "Transfer to " + (LOCS[x.to] || x.to)); add(x.date, l.p, x.to, l.q, "xfer", x.id, x.no, "Transfer from " + (LOCS[x.from] || x.from)); }
   for (const o of S.smt || []) {
     if (!live(o) || o.status === "Draft") continue; const st = smtStatus(o), from = o.from || "PROD";

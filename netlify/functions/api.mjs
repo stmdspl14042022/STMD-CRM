@@ -4,15 +4,15 @@ import * as gsp from "./lib/gsp.mjs";
 import { einvPayload, ewbByIrnPayload, validate, calc, EWB_LIMIT } from "../../public/gst-core.js";
 
 export const config = { path: "/api/*" };
-const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod", "xfer", "smt", "plans", "bankst", "rma"];
+const COLS = ["parts", "parties", "po", "so", "grn", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "boms", "prod", "xfer", "smt", "plans", "bankst", "rma", "notes"];
 const ALL = COLS;
 /* Who may read / write each collection. Everyone may file their own expense claims. */
 export const ROLES = {
   admin:    { label: "Admin",    r: ALL, w: ALL, gst: true, approve: true },
-  accounts: { label: "Accounts", r: ALL, w: ["parties", "so", "inv", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "bankst"], gst: true, approve: true },
+  accounts: { label: "Accounts", r: ALL, w: ["parties", "so", "inv", "notes", "accounts", "bills", "receipts", "payments", "journals", "expenses", "employees", "payruns", "bankst"], gst: true, approve: true },
   // every role that sees stock also reads every stock-moving record (grn, inv, xfer, smt, prod, rma) so its figures are right
-  sales:    { label: "Sales",    r: ["parts", "parties", "so", "inv", "receipts", "accounts", "expenses", "boms", "prod", "grn", "xfer", "smt", "plans", "rma"], w: ["parties", "so", "inv", "expenses"], gst: true },
-  store:    { label: "Store",    r: ["parts", "parties", "po", "grn", "so", "inv", "bills", "accounts", "expenses", "boms", "prod", "xfer", "smt", "plans", "rma"], w: ["parts", "po", "grn", "boms", "prod", "xfer", "smt", "plans", "expenses", "rma"] }
+  sales:    { label: "Sales",    r: ["parts", "parties", "so", "inv", "notes", "receipts", "accounts", "expenses", "boms", "prod", "grn", "xfer", "smt", "plans", "rma"], w: ["parties", "so", "inv", "notes", "expenses"], gst: true },
+  store:    { label: "Store",    r: ["parts", "parties", "po", "grn", "so", "inv", "notes", "bills", "accounts", "expenses", "boms", "prod", "xfer", "smt", "plans", "rma"], w: ["parts", "po", "grn", "boms", "prod", "xfer", "smt", "plans", "expenses", "rma"] }
 };
 
 /* ---------- storage: Netlify Blobs, or a folder when LOCAL_STORE is set (for testing) ---------- */
@@ -151,7 +151,7 @@ async function route(req) {
           if (col === "expenses" && !old && !doc.by) { doc.by = me.username; doc.byName = me.name; }
           if (col === "inv" && old?.irn) { v[doc.id] = { ...old, notes: doc.notes, tr: doc.tr, upd: doc.upd }; return v[doc.id]; }
           if (col === "payruns" && old && old.status === "Paid" && me.role !== "admin") throw new Error("A paid pay run is locked");
-          if (["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "expenses", "prod", "xfer", "smt"].includes(col) && doc.no && Object.values(v).some(x => x.no === doc.no && x.id !== doc.id)) throw new Error("Number already used: " + doc.no);
+          if (["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "expenses", "prod", "xfer", "smt", "notes"].includes(col) && doc.no && Object.values(v).some(x => x.no === doc.no && x.id !== doc.id)) throw new Error("Number already used: " + doc.no);
           v[doc.id] = doc; return doc;
         });
         return json({ doc: saved });
@@ -159,7 +159,7 @@ async function route(req) {
       case "bulk": { // many documents in one write, e.g. bank statement lines
         const { col, docs } = body; if (!COLS.includes(col) || !Array.isArray(docs) || docs.length > 5000) return json({ error: "Bad request" }, 400);
         if (!can(col, "w") || col === "expenses") return json({ error: "Not allowed" }, 403);
-        const NUMBERED = ["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "prod", "xfer", "smt"];
+        const NUMBERED = ["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "prod", "xfer", "smt", "notes"];
         const saved = await mutate(col, v => {
           const list = docs.filter(d => d && typeof d === "object"), nos = new Set();
           for (const d of list) {
