@@ -149,7 +149,7 @@ async function route(req) {
             doc.by = me.username; doc.byName = me.name; doc.status = "Submitted";
           }
           if (col === "expenses" && !old && !doc.by) { doc.by = me.username; doc.byName = me.name; }
-          if (col === "inv" && old?.irn) { v[doc.id] = { ...old, notes: doc.notes, tr: doc.tr, upd: doc.upd }; return v[doc.id]; }
+          if (col === "inv" && old?.irn) { v[doc.id] = { ...old, notes: doc.notes, tr: doc.tr, refNote: doc.refNote ?? old.refNote, upd: doc.upd }; return v[doc.id]; }
           if (col === "payruns" && old && old.status === "Paid" && me.role !== "admin") throw new Error("A paid pay run is locked");
           if (["po", "so", "grn", "inv", "bills", "receipts", "payments", "journals", "expenses", "prod", "xfer", "smt", "notes"].includes(col) && doc.no && Object.values(v).some(x => x.no === doc.no && x.id !== doc.id)) throw new Error("Number already used: " + doc.no);
           v[doc.id] = doc; return doc;
