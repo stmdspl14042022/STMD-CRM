@@ -2,6 +2,7 @@
 // customer); a debit note debits it (extra charge to a customer, goods or rate difference back to a vendor).
 // Postings are in books-core.js, stock moves (only when goods actually come back / go back) in stock-core.js.
 import { noteCalc } from "./gst-core.js";
+import { allAccounts } from "./books-core.js";
 
 let A, tab = "CN";
 const TYPE = { CN: "Credit note", DN: "Debit note" };
@@ -49,7 +50,7 @@ function noteForm(d, type) {
     <label>Party *<select name="party" required></select></label><label>Against invoice<select name="inv"></select></label>
     ${A.F("invNo", "Original invoice no.", d.invNo)}${A.F("invDate", "Original invoice date", d.invDate, "date")}
     ${A.SEL("reason", "Reason", d.reason || "Other", REASONS.map(r => [r, r]))}${A.SEL("stock", "Goods moved in stock?", d.stock || "no", [["no", "No (value only)"], ["yes", "Yes, goods returned"]])}
-    ${A.F("taxable", "Taxable value ₹ (when no items)", d.taxable ?? "", "number", 'step="0.01" min="0"')}${A.SEL("gst", "GST rate % (when no items)", String(d.gst ?? 18), [["0", "0"], ["5", "5"], ["12", "12"], ["18", "18"], ["28", "28"]])}
+    ${A.F("taxable", "Taxable value ₹ (when no items)", d.taxable ?? "", "number", 'step="0.01" min="0"')}${A.SEL("gst", "GST rate % (when no items)", String(d.gst ?? 18), [["0", "0"], ["5", "5"], ["12", "12"], ["18", "18"], ["28", "28"]])}${A.SEL("acct", "Post amount to (ledger)", d.acct || "", [["", "Sales / Purchases (default)"], ...allAccounts(A.S).filter(a => /Expenses|Income/i.test(a.group || "")).sort((a, b) => a.name.localeCompare(b.name)).map(a => [a.id, a.name])])}
     ${A.F("freight", "Freight ₹", d.freight || "", "number", 'step="0.01" min="0"')}${A.F("notes", "Narration", d.notes, "textarea")}</form>
     <div class="sec">Items (optional, needed for returns)</div><div class="scroll"><table class="lines"><thead><tr><th>Part</th><th class="num">Qty</th><th class="num">Rate ₹</th><th class="num">Amount ₹</th><th></th></tr></thead><tbody id="ln"></tbody></table></div>
     <button class="btn sm" id="addl" type="button">Add item</button><div class="tot" id="tot"></div>

@@ -81,8 +81,8 @@ export function postings(S, ctx) {
   for (const d of S.notes || []) {
     if (!live(d) || d.date < from) continue; const c = noteCalc(d, ctx), k = d.type === "DN" ? 1 : -1, lbl = d.type === "DN" ? "Debit note" : "Credit note";
     const rows = d.side === "purchase"
-      ? [["creditors", d.party, k * c.total], ["purchases", null, -k * c.goods], ["freight-in", null, -k * c.freight], ["in-cgst", null, -k * c.cg], ["in-sgst", null, -k * c.sg], ["in-igst", null, -k * c.ig], ["round-off", null, -k * c.round]]
-      : [["debtors", d.party, k * c.total], ["sales", null, -k * c.goods], ["x-freight-outward", null, -k * c.freight], ["out-cgst", null, -k * c.cg], ["out-sgst", null, -k * c.sg], ["out-igst", null, -k * c.ig], ["round-off", null, -k * c.round]];
+      ? [["creditors", d.party, k * c.total], [d.acct || "purchases", null, -k * c.goods], ["freight-in", null, -k * c.freight], ["in-cgst", null, -k * c.cg], ["in-sgst", null, -k * c.sg], ["in-igst", null, -k * c.ig], ["round-off", null, -k * c.round]]
+      : [["debtors", d.party, k * c.total], [d.acct || "sales", null, -k * c.goods], ["x-freight-outward", null, -k * c.freight], ["out-cgst", null, -k * c.cg], ["out-sgst", null, -k * c.sg], ["out-igst", null, -k * c.ig], ["round-off", null, -k * c.round]];
     add(d, lbl, d.no, "notes", rows, lbl + " " + d.no + (d.invNo ? " against " + d.invNo : "") + (d.reason ? " · " + d.reason : ""));
   }
   for (const b of S.bills || []) {
